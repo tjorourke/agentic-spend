@@ -1,8 +1,8 @@
 class AgenticSpend < Formula
   desc "Local spend dashboard for Claude Code, Grok, Codex, OpenCode etc."
   homepage "https://github.com/tjorourke/agentic-spend"
-  url "https://github.com/tjorourke/agentic-spend/archive/refs/tags/v1.8.7.tar.gz"
-  sha256 "b4faad3b9aaba32ed08c3a7a765139109747fb3cb1d4ea82f1d3e729edf25061"
+  url "https://github.com/tjorourke/agentic-spend/archive/refs/tags/v1.8.8.tar.gz"
+  sha256 "ef3e0e3b3f3a0390623589f4b81368c7a4678be567ed1d2b25e96f104e7306a4"
 
   license "Apache-2.0"
 
