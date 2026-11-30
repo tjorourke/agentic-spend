@@ -20,3 +20,5 @@ macos/out/
 notifications.json
 notification-state.json
 .screens/
+# Bundled ccusage from linux/install-ccusage.sh (or a local copy)
+vendor/

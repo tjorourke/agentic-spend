@@ -95,18 +95,30 @@ def _log_file(home):
     return os.path.join(log_dir, ".login.log")
 
 
-def build_plist(program_arguments, home=None, path_env=None):
+def _claude_config_dir(value=None):
+    """CLAUDE_CONFIG_DIR to copy into a login start, so the server reads the
+    same Claude config directories the shell that enabled login had.
+    value=None means the current environment; an empty string means omit it."""
+    if value is None:
+        value = os.environ.get("CLAUDE_CONFIG_DIR")
+    return value or None
+
+
+def build_plist(program_arguments, home=None, path_env=None, claude_config_dir=None):
     """The LaunchAgent as a dict (plistlib-ready)."""
     home = home or os.path.expanduser("~")
     log_file = _log_file(home)
-    seen = []
+    env_vars = {"PATH": _login_path(program_arguments, path_env), "AGENTIC_SPEND_NO_OPEN": "1"}
+    config = _claude_config_dir(claude_config_dir)
+    if config:
+        env_vars["CLAUDE_CONFIG_DIR"] = config
     return {
         "Label": LABEL,
         "ProgramArguments": list(program_arguments),
         "RunAtLoad": True,
         "KeepAlive": False,
         "ProcessType": "Background",
-        "EnvironmentVariables": {"PATH": _login_path(program_arguments, path_env), "AGENTIC_SPEND_NO_OPEN": "1"},
+        "EnvironmentVariables": env_vars,
         "StandardOutPath": log_file,
         "StandardErrorPath": log_file,
     }
@@ -158,7 +170,7 @@ def _mac_status(home=None, runner=subprocess.run):
 
 def _mac_turn_on(home=None, runner=subprocess.run):
     args, how = resolve_launcher()
-    plist = build_plist(args, home=home)
+    plist = build_plist(args, home=home, claude_config_dir=_claude_config_dir())
     path = plist_path(home)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -235,7 +247,7 @@ def _systemd_quote(arg):
     return arg
 
 
-def build_unit(program_arguments, home=None, path_env=None):
+def build_unit(program_arguments, home=None, path_env=None, claude_config_dir=None):
     """The systemd user unit as text. Runs once at login (Restart=no), like
     the LaunchAgent's RunAtLoad without KeepAlive."""
     home = home or os.path.expanduser("~")
@@ -249,6 +261,11 @@ def build_unit(program_arguments, home=None, path_env=None):
         "ExecStart=" + " ".join(_systemd_quote(a) for a in program_arguments),
         "Environment=" + _systemd_quote("PATH=" + _login_path(program_arguments, path_env)),
         "Environment=AGENTIC_SPEND_NO_OPEN=1",
+    ]
+    config = _claude_config_dir(claude_config_dir)
+    if config:
+        lines.append("Environment=" + _systemd_quote("CLAUDE_CONFIG_DIR=" + config))
+    lines.extend([
         "StandardOutput=append:" + log_file,
         "StandardError=append:" + log_file,
         "Restart=no",
@@ -256,7 +273,7 @@ def build_unit(program_arguments, home=None, path_env=None):
         "[Install]",
         "WantedBy=default.target",
         "",
-    ]
+    ])
     return "\n".join(lines)
 
 
@@ -271,15 +288,19 @@ def _desktop_quote(arg):
     return arg
 
 
-def build_autostart(program_arguments):
+def build_autostart(program_arguments, claude_config_dir=None):
     """An XDG autostart entry (freedesktop Desktop Entry spec)."""
     exec_line = " ".join(_desktop_quote(a) for a in program_arguments)
+    env_parts = ["AGENTIC_SPEND_NO_OPEN=1"]
+    config = _claude_config_dir(claude_config_dir)
+    if config:
+        env_parts.append("CLAUDE_CONFIG_DIR=" + _desktop_quote(config))
     return "\n".join([
         "[Desktop Entry]",
         "Type=Application",
         "Name=Agentic Spend",
         "Comment=Local AI spend dashboard server",
-        "Exec=env AGENTIC_SPEND_NO_OPEN=1 " + exec_line,
+        "Exec=env " + " ".join(env_parts) + " " + exec_line,
         "NoDisplay=true",
         "X-GNOME-Autostart-enabled=true",
         "",
@@ -335,13 +356,13 @@ def _write(path, text):
 def _linux_turn_on(home=None, runner=subprocess.run):
     args, how = resolve_launcher()
     if systemd_available(runner):
-        _write(unit_path(home), build_unit(args, home=home))
+        _write(unit_path(home), build_unit(args, home=home, claude_config_dir=_claude_config_dir()))
         _systemctl(["daemon-reload"], runner)
         # Like launchctl bootstrap with RunAtLoad: start it now as well. If a
         # server is already running, `agentic-spend serve` exits at once.
         _systemctl(["enable", "--now", UNIT], runner)
     else:
-        _write(autostart_path(home), build_autostart(args))
+        _write(autostart_path(home), build_autostart(args, claude_config_dir=_claude_config_dir()))
     result = _linux_status(home, runner)
     result["launcher"] = how
     return result

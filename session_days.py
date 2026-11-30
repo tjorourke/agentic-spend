@@ -23,6 +23,7 @@ import glob
 import json
 import os
 
+import claude_dirs
 import data_dir
 
 CACHE_VERSION = 2
@@ -116,13 +117,22 @@ def collect(projects_dir=None, cache_path=None, tz=None):
     and ccusage counts each message once, for the file it meets first (files
     in order of their first message). Doing the same here keeps the old
     messages on their own session and days."""
-    projects_dir = projects_dir or os.path.expanduser("~/.claude/projects")
+    if projects_dir is None:
+        roots = claude_dirs.projects_dirs()
+    else:
+        roots = [projects_dir]
     cache_path = cache_path or CACHE_PATH
     tz = tz or datetime.datetime.now().astimezone().tzinfo
     cache = _load_cache(cache_path)
     files = {}
-    paths = glob.glob(os.path.join(projects_dir, "*", "*.jsonl")) + \
-        glob.glob(os.path.join(projects_dir, "*", "*", "subagents", "*.jsonl"))
+    paths = []
+    root_of = {}
+    for root in roots:
+        found = glob.glob(os.path.join(root, "*", "*.jsonl")) + \
+            glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl"))
+        for path in found:
+            paths.append(path)
+            root_of[path] = root
     for path in paths:
         try:
             st = os.stat(path)
@@ -154,7 +164,7 @@ def collect(projects_dir=None, cache_path=None, tz=None):
     seen = set()
     out = {}
     for path in order:
-        sid = _session_id(path, projects_dir)
+        sid = _session_id(path, root_of.get(path, roots[0]))
         for key, day, model, w, _ts in files[path]["entries"]:
             if key:
                 if key in seen:

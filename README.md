@@ -69,15 +69,50 @@ There's no menu bar app on Linux; the dashboard and `agentic-spend` work the sam
 
 ## Install
 
+### macOS (Homebrew)
+
 ```bash
 brew tap tjorourke/agentic-spend
 brew trust tjorourke/agentic-spend
 brew install agentic-spend
+agentic-spend                              # starts it and opens http://127.0.0.1:8787
+brew install --cask agentic-spend-app      # optional menu bar app
+open "/Applications/Agentic Spend.app"
 ```
 
 If Homebrew refuses to load the formula ("untrusted tap"), run `brew trust tjorourke/agentic-spend`
 (the whole tap) or `brew trust --formula tjorourke/agentic-spend/agentic-spend` and install again (same as
-[flightbay](https://github.com/tjorourke/flightbay)).
+[flightbay](https://github.com/tjorourke/flightbay)). Trust the cask the same way:
+`brew trust --cask tjorourke/agentic-spend/agentic-spend-app`.
+
+### Linux (Homebrew on Linux)
+
+The same formula, with [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux). There is no
+menu bar app on Linux.
+
+```bash
+brew tap tjorourke/agentic-spend
+brew trust tjorourke/agentic-spend
+brew install agentic-spend
+agentic-spend                              # starts it and opens http://127.0.0.1:8787
+```
+
+On a machine with no desktop, `agentic-spend` prints the dashboard URL instead of opening a
+browser. `agentic-spend --no-open` starts the server without trying.
+
+### From a git clone (macOS or Linux)
+
+```bash
+git clone https://github.com/tjorourke/agentic-spend
+cd agentic-spend
+./linux/install-ccusage.sh                 # Linux only: native ccusage into vendor/
+python3 server.py                          # then open http://127.0.0.1:8787
+```
+
+`install-ccusage.sh` is Linux only (x86_64 or arm64). On a Mac, or if you skip the script, the
+server looks for ccusage in this order: `AGENTIC_SPEND_CCUSAGE`, `vendor/ccusage` in this folder,
+`ccusage` on your `PATH`, and only as a last resort `npx ccusage@20.1.2` (which needs Node.js and
+the network). If none is available the dashboard says so, with a Retry button.
 
 ## Menu bar app (optional)
 
@@ -564,6 +599,25 @@ No credentials are read and no network calls are made by the script — it only 
 Code already pipes to it on stdin. Limitation: it only updates while that account's Claude Code
 session is active and getting replies; an idle/switched-away account falls back to the cached
 snapshot (or nothing, if neither exists).
+
+## More than one Claude config directory
+
+Claude Code keeps everything in `~/.claude` (with `~/.claude.json` beside it) unless
+`CLAUDE_CONFIG_DIR` points somewhere else, which is how some people keep a work and a personal
+profile apart. ccusage already accepts a comma-separated list there. Agentic Spend reads the
+same list, so both look at the same transcripts:
+
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude,$HOME/.claude-work" agentic-spend
+```
+
+With that set, the session-to-account map, token sources, plan detection, daily session split
+and the cached plan snapshot cover every directory listed, and "Live Claude usage" wires the
+status line hook into each directory's `settings.json` (a status line you already had is wrapped
+and backed up per directory). The hook reads every listed `.claude.json` and writes live plan
+readings into each directory's `cc-usage-live` folder. `agentic-spend login on` copies the
+variable into the LaunchAgent, the systemd user unit and the autostart entry, so a server
+started at login reads the same directories. Unset, nothing changes: only `~/.claude` is read.
 
 ## Live Codex usage (automatic, no setup)
 

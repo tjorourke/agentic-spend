@@ -32,7 +32,9 @@ class BuildHourlyFromBlocksTests(unittest.TestCase):
         ]}
         buckets = server.build_hourly_from_blocks(blocks_json)
         self.assertEqual(len(buckets), 2)  # the gap block is dropped
-        h18 = next(b for b in buckets if b["period"].endswith("T18:00"))
+        # Periods are local-time hour buckets; do not assume the machine is on UTC.
+        expected_18 = datetime.datetime.fromisoformat("2026-11-24T18:00:00+00:00").astimezone().strftime("%Y-%m-%dT%H:00")
+        h18 = next(b for b in buckets if b["period"] == expected_18)
         self.assertAlmostEqual(h18["cost"], 11.82)
         self.assertEqual(h18["inputTokens"], 1000)
         self.assertAlmostEqual(h18["agents"]["claude"], 11.82)
@@ -82,7 +84,8 @@ class BuildHourlyTests(unittest.TestCase):
         hourly = server.build_hourly(rows, [])
         self.assertEqual(len(hourly), 1)
         h19 = hourly[0]
-        self.assertTrue(h19["period"].endswith("T19:00"))
+        expected_19 = datetime.datetime.fromisoformat("2026-11-24T19:10:00+00:00").astimezone().strftime("%Y-%m-%dT%H:00")
+        self.assertEqual(h19["period"], expected_19)
         self.assertAlmostEqual(h19["cost"], 1.0)
         self.assertAlmostEqual(h19["agents"]["grok"], 1.0)
 

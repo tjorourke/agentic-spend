@@ -99,15 +99,33 @@ def parse_plan_usage_history(raw, labels=None, current_org=None, current_account
     return out
 
 
+def _claude_jsons_for_home(home):
+    """Every .claude.json that belongs to this home. Host CLAUDE_CONFIG_DIR
+    entries outside a temp test home are ignored."""
+    home = os.path.abspath(home)
+    paths = [os.path.join(home, ".claude.json")]
+    import claude_dirs
+    for path in claude_dirs.config_jsons():
+        if path not in paths and path.startswith(home + os.sep):
+            paths.append(path)
+    return paths
+
+
 def _current_claude_identity(home):
     """Org and account ids of the signed-in Claude Code account, from the
-    oauthAccount block of ~/.claude.json (ids only; no tokens live there)."""
-    try:
-        with open(os.path.join(home, ".claude.json")) as f:
-            oauth = (json.load(f) or {}).get("oauthAccount") or {}
-        return oauth.get("organizationUuid"), oauth.get("accountUuid")
-    except (OSError, ValueError, AttributeError):
-        return None, None
+    oauthAccount block of each .claude.json (ids only; no tokens live there).
+    The first file that has both ids wins; later directories are tried if
+    the first has no oauth block."""
+    for path in _claude_jsons_for_home(home):
+        try:
+            with open(path) as f:
+                oauth = (json.load(f) or {}).get("oauthAccount") or {}
+            org, acct = oauth.get("organizationUuid"), oauth.get("accountUuid")
+            if org or acct:
+                return org, acct
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None, None
 
 
 def claude_desktop_path(home=None, sys_name=None):
