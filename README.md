@@ -286,6 +286,21 @@ brew update && brew upgrade agentic-spend
   showed US dollars from a UK Mac, and neither ChatGPT's nor OpenCode's pricing pages could
   be read as a published UK pound list, so no GBP rows are shipped for those.
 
+## Version 1.8.9
+
+- **About.** Settings has an About section (also linked from the version in the
+  sidebar) that shows the installed version, the date it was released, and
+  whether a newer GitHub release exists. The check runs at most once a day and
+  is cached; if it cannot reach GitHub it says "couldn't check", with no error
+  text.
+- **Upgrade.** When a newer version exists, an Upgrade button runs
+  `brew upgrade` for the formula and, on a Mac, the menu bar app, then restarts
+  the dashboard. It is only offered from a Homebrew install with `brew` on the
+  PATH; a git clone, or Linux without Homebrew, shows why the button is
+  disabled. If brew fails, the message includes the tail of its output and the
+  running server is left alone. The endpoint only accepts requests from this
+  machine.
+
 ## Version 1.8.7
 
 - **A Claude session is now split across the days it ran.** Before, a session that ran from

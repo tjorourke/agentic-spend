@@ -14,6 +14,7 @@ import datetime
 import http.server
 import json
 import os
+import sys
 import re
 import subprocess
 import threading
@@ -45,6 +46,7 @@ import platform_info
 import pricing_region
 import opencode_backends
 import token_sources
+import app_version
 
 PORT = int(os.environ.get("AGENTIC_SPEND_PORT", "8787"))
 _LABEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
@@ -59,6 +61,8 @@ _sampler_thread = None
 CCUSAGE_VERSION = ccusage_bin.CCUSAGE_VERSION  # bundled build; see ccusage_bin.py
 HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FAVICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "favicon.png")
+_SERVER_PATH = os.path.abspath(__file__)
+_httpd = None
 
 _cache = {"ts": 0.0, "data": None}
 _lock = threading.Lock()
@@ -918,6 +922,39 @@ def request_is_local(host_header, origin_header, port=None):
     return origin in allowed
 
 
+def peer_is_loopback(client_address):
+    """True when the TCP peer is on loopback. The server already binds to
+    127.0.0.1; this is a second check for the upgrade endpoint."""
+    host = (client_address[0] if client_address else "") or ""
+    return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def schedule_restart():
+    """Restart after a successful Homebrew upgrade, once the response has
+    gone out. Skipped under tests so an endpoint test cannot replace this
+    process."""
+    if os.environ.get("AGENTIC_SPEND_NO_RESTART"):
+        return
+    if "unittest" in sys.modules:
+        return
+    timer = threading.Timer(0.6, restart_current_server)
+    timer.daemon = True
+    timer.start()
+
+
+def restart_current_server():
+    """Close the listening socket and replace this process with the
+    (possibly newly installed) server so it can bind the same port."""
+    httpd = _httpd
+    if httpd is not None:
+        try:
+            httpd.socket.close()
+        except OSError:
+            pass
+    script = app_version.brew_server_path() or _SERVER_PATH
+    os.execv(sys.executable, [sys.executable, script])
+
+
 def validate_label_body(body):
     """accountUuid + label (+ optional note) for account-labels.json.
 
@@ -1205,6 +1242,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(notify.public_status())
         elif path == "/api/login-item":
             self._send_json(login_item.status())
+        elif path == "/api/version":
+            self._send_json(app_version.check(script_path=_SERVER_PATH))
         elif path == "/api/labels":
             self._handle_labels_get()
         elif path in ("/", "/index.html"):
@@ -1261,12 +1300,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._handle_local_post(lambda body: {"ok": True, "pending": notify.record_heartbeat()})
         elif path == "/api/login-item":
             self._handle_local_post(self._login_item_post)
+        elif path == "/api/upgrade":
+            self._handle_upgrade_post()
         else:
             self.send_response(404)
             self.end_headers()
 
     def _client_is_local(self):
         return request_is_local(self.headers.get("Host"), self.headers.get("Origin"))
+
+    def _handle_upgrade_post(self):
+        """Homebrew upgrade of this install. Loopback + same-origin only.
+        A failed brew run leaves this process running."""
+        if not self._client_is_local() or not peer_is_loopback(self.client_address):
+            self._send_json({"ok": False, "error": "This endpoint only accepts requests from this machine."}, code=403)
+            return
+        try:
+            self._read_json_object(_LABEL_BODY_MAX)
+            result = app_version.upgrade(script_path=_SERVER_PATH)
+            self._send_json(result)
+            if result.get("ok") and result.get("restart"):
+                schedule_restart()
+        except ValueError as e:
+            self._send_json({"ok": False, "restart": False, "reason": str(e), "outputTail": ""}, code=400)
+        except Exception:
+            self._send_json({"ok": False, "restart": False, "reason": "Upgrade didn't finish.", "outputTail": ""}, code=500)
 
     def _handle_local_post(self, fn):
         """Settings that change this machine (notifications, LaunchAgent) only
@@ -1607,6 +1665,7 @@ if __name__ == "__main__":
         print(f"Live Claude usage: {_auto['status'].replace('_', ' ')}")
     start_grokbot_sampler()
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as httpd:
+        _httpd = httpd
         print(f"Serving dashboard at http://127.0.0.1:{PORT}/  (Ctrl-C to stop)")
         if first_run_open(f"http://127.0.0.1:{PORT}/"):
             print("First run: opened the dashboard in your browser (once only).")
