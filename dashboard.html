@@ -129,6 +129,12 @@
   }
   .sidebar-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
   #updatedAt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #aboutVersion { display: none; margin-top: 0.15rem; font-size: 0.72rem; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  #aboutVersion[data-show] { display: block; }
+  #aboutVersion:hover { color: var(--text); }
+  .about-status { margin: 0.35rem 0 0.5rem; }
+  .about-output { margin-top: 0.5rem; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; max-height: 12rem; overflow: auto; }
+  button.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
   #refreshBtn, #themeBtn {
     border: 1px solid var(--border);
     background: var(--card);
@@ -808,7 +814,10 @@
     <button class="nav-item" data-tab="settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </nav>
   <div class="sidebar-footer">
-    <span id="updatedAt">loading…</span>
+    <span>
+      <span id="updatedAt">loading…</span>
+      <button type="button" id="aboutVersion" title="About this install"></button>
+    </span>
     <span class="sidebar-actions">
       <button id="themeBtn" type="button" title="Switch to dark">&#9728;</button>
     </span>
@@ -1994,6 +2003,7 @@ async function load(force) {
     document.getElementById('loadingOverlay').classList.add('hidden');
     if (json.stale && json.refreshError) showRefreshBanner(json.refreshError);
     update();
+    loadAbout();
     schedulePrefetch(!!force);
     if (!perfStarted && PERF_RUN) { perfStarted = true; runTabPerf(); }
   } catch (e) {
@@ -3886,6 +3896,148 @@ function sourcesSummaryTableHtml(sources) {
   </table>`;
 }
 
+let aboutInfo = null;
+let aboutUpgradeBusy = false;
+
+function fmtReleaseDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function aboutSectionHtml() {
+  const info = aboutInfo;
+  if (!info) {
+    return `
+    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">About</div>
+    <p class="muted">Checking the installed version…</p>`;
+  }
+  const ver = info.installed ? ('Version ' + escHtml(info.installed)) : 'Version unknown';
+  const released = info.installedPublishedAt
+    ? ('Released ' + escHtml(fmtReleaseDate(info.installedPublishedAt)))
+    : '';
+  let status;
+  let button = '';
+  if (info.newer && info.latest) {
+    status = 'Version ' + escHtml(info.latest) + ' is available.';
+    const disabled = !info.upgradeable;
+    const label = aboutUpgradeBusy ? 'Upgrading…' : 'Upgrade';
+    button = `<button type="button" class="btn" id="aboutUpgradeBtn"${disabled || aboutUpgradeBusy ? ' disabled' : ''}>${label}</button>`;
+    if (disabled && info.upgradeDisabledReason) {
+      status += ' ' + escHtml(info.upgradeDisabledReason);
+    }
+  } else if (info.status === "couldn't check") {
+    status = "couldn't check";
+  } else {
+    status = 'Up to date.';
+  }
+  return `
+    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">About</div>
+    <p style="margin:0.2rem 0 0;">${ver}${released ? '<br><span class="muted">' + released + '</span>' : ''}</p>
+    <p class="about-status" id="aboutStatus">${status}</p>
+    ${button}
+    <pre class="about-output" id="aboutUpgradeOutput" hidden></pre>
+  `;
+}
+
+function paintAbout() {
+  const el = document.getElementById('aboutVersion');
+  if (!el) return;
+  if (aboutInfo && aboutInfo.installed) {
+    el.textContent = 'v' + aboutInfo.installed + (aboutInfo.newer ? ' · update' : '');
+    el.setAttribute('data-show', '');
+  } else {
+    el.textContent = '';
+    el.removeAttribute('data-show');
+  }
+}
+
+async function loadAbout() {
+  try {
+    const res = await fetch('/api/version', { cache: 'no-store' });
+    aboutInfo = await res.json();
+  } catch (e) {
+    aboutInfo = { installed: aboutInfo && aboutInfo.installed, status: "couldn't check", newer: false };
+  }
+  paintAbout();
+  const onSettings = document.querySelector('.nav-item[data-tab="settings"].active')
+    || (document.getElementById('view-settings') && document.getElementById('view-settings').classList.contains('active'));
+  if (onSettings && document.getElementById('settingsBody') && document.getElementById('settingsBody').childElementCount) {
+    const keepBusy = aboutUpgradeBusy;
+    renderSettingsPage();
+    aboutUpgradeBusy = keepBusy;
+  }
+}
+
+function bindAboutSection() {
+  const verBtn = document.getElementById('aboutVersion');
+  if (verBtn && !verBtn.dataset.bound) {
+    verBtn.dataset.bound = '1';
+    verBtn.onclick = () => {
+      setTab('settings');
+      setTimeout(() => {
+        const h = [...document.querySelectorAll('#settingsBody div.muted')].find(el => (el.textContent || '').trim() === 'About');
+        if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 50);
+    };
+  }
+  const btn = document.getElementById('aboutUpgradeBtn');
+  if (btn && !btn.disabled) btn.onclick = runAboutUpgrade;
+}
+
+async function runAboutUpgrade() {
+  const btn = document.getElementById('aboutUpgradeBtn');
+  const st = document.getElementById('aboutStatus');
+  const out = document.getElementById('aboutUpgradeOutput');
+  aboutUpgradeBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Upgrading…'; }
+  if (st) st.textContent = 'Upgrading… this may take a minute.';
+  if (out) { out.hidden = true; out.textContent = ''; }
+  const current = aboutInfo && aboutInfo.installed;
+  try {
+    const res = await fetch('/api/upgrade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const json = await res.json().catch(() => ({ ok: false, reason: "Upgrade didn't finish." }));
+    if (!json.ok) {
+      aboutUpgradeBusy = false;
+      if (st) st.textContent = json.reason || "Upgrade didn't finish.";
+      if (out && json.outputTail) { out.hidden = false; out.textContent = json.outputTail; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Upgrade'; }
+      return;
+    }
+    if (st) st.textContent = 'Restarting…';
+    if (out && json.outputTail) { out.hidden = false; out.textContent = json.outputTail; }
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 1000));
+      try {
+        const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+        if (v && v.installed && v.installed !== current) {
+          location.reload();
+          return;
+        }
+      } catch (e) { /* server is restarting */ }
+    }
+    if (st) st.textContent = "The upgrade finished, but the dashboard didn't come back. Refresh the page.";
+  } catch (e) {
+    // The server may have closed the socket as it restarted.
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 1000));
+      try {
+        const v = await (await fetch('/api/version', { cache: 'no-store' })).json();
+        if (v && v.installed) {
+          location.reload();
+          return;
+        }
+      } catch (err) { /* still down */ }
+    }
+    aboutUpgradeBusy = false;
+    if (st) st.textContent = "Upgrade didn't finish.";
+    if (btn) { btn.disabled = false; btn.textContent = 'Upgrade'; }
+  }
+}
+
 function themeSectionHtml() {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
   return `
@@ -4679,6 +4831,8 @@ function renderSettingsPage() {
       ${grokHtml}
 
       ${grokBotHtml}
+
+      ${aboutSectionHtml()}
     </div>
   `;
 
@@ -4723,6 +4877,7 @@ function renderSettingsPage() {
     paintThemeBtn();
     renderSettingsPage();
   };
+  bindAboutSection();
 }
 
 
@@ -6845,6 +7000,7 @@ window.addEventListener('popstate', () => {
   suppressHistory = false;
 });
 
+bindAboutSection();
 setTab(tab);
 load(false);
 window.addEventListener('resize', () => update());

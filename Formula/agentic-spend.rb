@@ -160,7 +160,7 @@ class AgenticSpend < Formula
                  grokbot_usage source_detection insights notify digest login_item ccusage_bin
                  ccusage_sources seat_prices pacing model_mix plan_prices plan_detection pricing_region
                  opencode_backends desktop_sources allowance_history usage_archive platform_info
-                 claude_dirs statusline_multi session_days]
+                 claude_dirs statusline_multi session_days app_version]
     system "python3", "-c",
            "import sys; sys.path.insert(0, '#{libexec}'); import #{modules.join(", ")}"
     assert_match "usage: agentic-spend", shell_output("#{bin}/agentic-spend --help")
