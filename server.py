@@ -1318,9 +1318,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             self._read_json_object(_LABEL_BODY_MAX)
             result = app_version.upgrade(script_path=_SERVER_PATH)
-            self._send_json(result)
+            # Schedule the delayed restart first so the client always receives
+            # this response; the timer fires after 0.6s, once the port can be
+            # closed. Doing it after _send_json raced with the test client.
             if result.get("ok") and result.get("restart"):
                 schedule_restart()
+            self._send_json(result)
         except ValueError as e:
             self._send_json({"ok": False, "restart": False, "reason": str(e), "outputTail": ""}, code=400)
         except Exception:
