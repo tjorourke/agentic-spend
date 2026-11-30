@@ -33,7 +33,7 @@ import login_item
 import notify
 import provider_usage
 import source_detection
-import statusline_setup
+import statusline_multi as statusline_setup  # statusline_setup, for every Claude config directory
 import ccusage_bin
 import ccusage_sources
 import desktop_sources

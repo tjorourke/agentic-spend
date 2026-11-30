@@ -27,6 +27,7 @@ import os
 import subprocess
 
 import ccusage_bin
+import claude_dirs
 import data_dir
 
 CLAUDE_PROJECTS = os.path.expanduser("~/.claude/projects")
@@ -124,10 +125,46 @@ def delete_plan(agent):
     return raw
 
 
+def _claude_configs():
+    """Every .claude.json to read: one per Claude config directory. A test (or
+    anything else) that points CLAUDE_CONFIG somewhere gets just that file."""
+    if CLAUDE_CONFIG != os.path.expanduser("~/.claude.json"):
+        return [CLAUDE_CONFIG]
+    return claude_dirs.config_jsons()
+
+
+def _claude_transcripts():
+    """Session transcripts under every Claude config directory."""
+    if CLAUDE_PROJECTS != os.path.expanduser("~/.claude/projects"):
+        roots = [CLAUDE_PROJECTS]
+    else:
+        roots = claude_dirs.projects_dirs()
+    paths = []
+    for root in roots:
+        paths.extend(glob.glob(os.path.join(root, "*", "*.jsonl")))
+    return paths
+
+
+def _live_dirs():
+    """Folders the status-line hook writes live plan readings into. A test
+    that points LIVE_USAGE_DIR somewhere else gets just that folder."""
+    default = os.path.expanduser("~/.claude/cc-usage-live")
+    if LIVE_USAGE_DIR != default:
+        return [LIVE_USAGE_DIR]
+    return claude_dirs.live_dirs()
+
+
 def seed_labels_from_current_account(labels):
-    """Auto-label whichever account is currently logged in, from ~/.claude.json."""
+    """Auto-label whichever account is currently logged in, from ~/.claude.json
+    (one per Claude config directory)."""
+    for config in _claude_configs():
+        _seed_label_from(config, labels)
+    return labels
+
+
+def _seed_label_from(config, labels):
     try:
-        with open(CLAUDE_CONFIG) as f:
+        with open(config) as f:
             cfg = json.load(f)
         oauth = cfg.get("oauthAccount") or {}
         uuid = oauth.get("accountUuid")
@@ -369,8 +406,7 @@ def claude_last_activity(session_account_map=None):
     if session_account_map is None:
         session_account_map, _ = build_session_account_map()
     latest = {}
-    pattern = os.path.join(CLAUDE_PROJECTS, "*", "*.jsonl")
-    for path in glob.glob(pattern):
+    for path in _claude_transcripts():
         session_id = os.path.splitext(os.path.basename(path))[0]
         uuid = session_account_map.get(session_id)
         if not uuid or uuid == "unknown-session":
@@ -391,36 +427,41 @@ def _epoch_to_iso(secs):
 
 
 def _load_live_usage():
-    """Per-account live plan usage, written by ~/.claude/cc_usage_statusline.py
-    on every status line update (see that script + ~/.claude/settings.json's
-    "statusLine"). Fresher than cachedUsageUtilization, which Claude Code only
+    """Per-account live plan usage, written by the status-line hook on every
+    status line update (see that script and each config directory's
+    settings.json). Fresher than cachedUsageUtilization, which Claude Code only
     refreshes on its own schedule — this updates on every reply instead.
     Returns {accountUuid: {session:{...}, week:{...}, fetchedAt}}, same shape
     as a cachedUsageUtilization-derived snapshot, so callers don't care which
     source it came from."""
     live = {}
-    if not os.path.isdir(LIVE_USAGE_DIR):
-        return live
-    for name in os.listdir(LIVE_USAGE_DIR):
-        if not name.endswith(".json"):
+    for folder in _live_dirs():
+        if not os.path.isdir(folder):
             continue
-        try:
-            with open(os.path.join(LIVE_USAGE_DIR, name)) as f:
-                raw = json.load(f)
-        except (OSError, ValueError):
-            continue
-        uuid = raw.get("accountUuid")
-        if not uuid:
-            continue
-
-        live[uuid] = {
-            "accountUuid": uuid,
-            "email": raw.get("email"),
-            "fetchedAt": raw.get("writtenAt"),
-            "live": True,
-            "session": {"percent": raw.get("fiveHourPercent"), "resetsAt": _epoch_to_iso(raw.get("fiveHourResetsAt"))},
-            "week": {"percent": raw.get("sevenDayPercent"), "resetsAt": _epoch_to_iso(raw.get("sevenDayResetsAt"))},
-        }
+        for name in os.listdir(folder):
+            if not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(folder, name)) as f:
+                    raw = json.load(f)
+            except (OSError, ValueError):
+                continue
+            uuid = raw.get("accountUuid")
+            if not uuid:
+                continue
+            # The same account can have a file in more than one config
+            # directory; keep the newer reading.
+            previous = live.get(uuid)
+            if previous and (previous.get("fetchedAt") or "") >= (raw.get("writtenAt") or ""):
+                continue
+            live[uuid] = {
+                "accountUuid": uuid,
+                "email": raw.get("email"),
+                "fetchedAt": raw.get("writtenAt"),
+                "live": True,
+                "session": {"percent": raw.get("fiveHourPercent"), "resetsAt": _epoch_to_iso(raw.get("fiveHourResetsAt"))},
+                "week": {"percent": raw.get("sevenDayPercent"), "resetsAt": _epoch_to_iso(raw.get("sevenDayResetsAt"))},
+            }
     return live
 
 
@@ -442,9 +483,10 @@ def get_max_usage_snapshots(now=None, last_activity=None, history=None):
     logged into on this machine, not just whichever one is active right now.
 
     Sources, merged per window (session and week independently):
-    - Live: ~/.claude/cc-usage-live/<uuid>.json, written by the status line
-      script on every reply — real server-reported rate_limits, fresh as of
-      the user's last message in that account's session.
+    - Live: <config-dir>/cc-usage-live/<uuid>.json (default
+      ~/.claude/cc-usage-live), written by the status line script on every
+      reply — real server-reported rate_limits, fresh as of the user's last
+      message in that account's session.
     - History: the most recent status-line sample that actually carried a
       figure for that window. Used when the live file omitted the window
       (Claude Code drops a window from the payload once it has reset, and
@@ -461,10 +503,20 @@ def get_max_usage_snapshots(now=None, last_activity=None, history=None):
     merged on top of, not instead of, the cached snapshot.
     """
     now = parse_when(now) or datetime.datetime.now(datetime.timezone.utc)
-    current = _capture_current_max_usage()
     snapshots = _load_usage_snapshots()
-    if current and current.get("accountUuid"):
+    captured = set()
+    for config in _claude_configs():
+        current = _capture_current_max_usage(config)
+        if not (current and current.get("accountUuid")):
+            continue
+        # The same account can be signed in under two config directories:
+        # keep whichever reading is newer.
+        seen = snapshots.get(current["accountUuid"]) if current["accountUuid"] in captured else None
+        if seen and (seen.get("fetchedAt") or "") > (current.get("fetchedAt") or ""):
+            continue
         snapshots[current["accountUuid"]] = current
+        captured.add(current["accountUuid"])
+    if captured:
         _save_usage_snapshots(snapshots)
 
     live_by_uuid = _load_live_usage()
@@ -553,7 +605,7 @@ def get_usage_history():
     return samples
 
 
-def _capture_current_max_usage():
+def _capture_current_max_usage(config=None):
     """Read the real plan-limit usage Claude Code already caches locally, for
     whichever account is currently logged in.
 
@@ -567,7 +619,7 @@ def _capture_current_max_usage():
     cachedUsageUtilization — written whenever the client last checked in.
     """
     try:
-        with open(CLAUDE_CONFIG) as f:
+        with open(config or CLAUDE_CONFIG) as f:
             cfg = json.load(f)
     except Exception:
         return None
@@ -623,8 +675,7 @@ def build_session_account_map():
     covers both instead of opening every transcript twice."""
     accounts = {}
     projects = {}
-    pattern = os.path.join(CLAUDE_PROJECTS, "*", "*.jsonl")
-    for path in glob.glob(pattern):
+    for path in _claude_transcripts():
         session_id = os.path.splitext(os.path.basename(path))[0]
         have_account = session_id in accounts
         have_project = session_id in projects

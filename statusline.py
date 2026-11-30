@@ -33,7 +33,53 @@ import subprocess
 import sys
 
 LIVE_DIR = os.path.expanduser("~/.claude/cc-usage-live")
-CLAUDE_CONFIG = os.path.expanduser("~/.claude.json")
+
+
+def _config_dirs(env=None):
+    """Claude config directories from CLAUDE_CONFIG_DIR, or [~/.claude].
+    Inlined: this file runs under python3 -I and cannot import claude_dirs."""
+    env = os.environ if env is None else env
+    dirs = []
+    for part in (env.get("CLAUDE_CONFIG_DIR") or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        path = os.path.abspath(os.path.expanduser(part))
+        if path not in dirs:
+            dirs.append(path)
+    return dirs or [os.path.expanduser("~/.claude")]
+
+
+def _config_json(config_dir):
+    """The .claude.json that belongs to a config directory: inside it, except
+    for the default ~/.claude, whose file sits in the home folder."""
+    inside = os.path.join(config_dir, ".claude.json")
+    if os.path.abspath(config_dir) == os.path.expanduser("~/.claude"):
+        home_file = os.path.expanduser("~/.claude.json")
+        if os.path.isfile(home_file) or not os.path.isfile(inside):
+            return home_file
+    return inside
+
+
+def _claude_config_paths(env=None):
+    return [_config_json(d) for d in _config_dirs(env)]
+
+
+def _claude_config_path(env=None):
+    """The .claude.json of the first listed config directory (or ~/.claude.json)."""
+    return _claude_config_paths(env)[0]
+
+
+def _live_dirs(env=None):
+    """cc-usage-live under every listed config directory. A test that points
+    LIVE_DIR somewhere else gets just that folder."""
+    default = os.path.expanduser("~/.claude/cc-usage-live")
+    if LIVE_DIR != default:
+        return [LIVE_DIR]
+    return [os.path.join(d, "cc-usage-live") for d in _config_dirs(env)]
+
+
+CLAUDE_CONFIG = _claude_config_path()
 WRAP_COMMAND = os.environ.get("AGENTIC_SPEND_WRAP_STATUSLINE")
 # Set on the wrapped command's environment. If an older, stacked install of
 # this script sits underneath us, it sees the flag and skips its own write,
@@ -60,16 +106,21 @@ HISTORY_PATH = os.path.join(_DATA_DIR, "usage-history.jsonl")
 HISTORY_MAX_LINES = 20000  # ~a year of 5-per-hour reads for one account; cheap to keep
 
 
-def current_account():
+def current_account(env=None):
     """Best-effort: whichever account is logged in right now, per Claude
-    Code's own config cache. Same source account_usage.py already uses."""
-    try:
-        with open(CLAUDE_CONFIG) as f:
-            cfg = json.load(f)
-        oauth = cfg.get("oauthAccount") or {}
-        return oauth.get("accountUuid"), oauth.get("emailAddress")
-    except Exception:
-        return None, None
+    Code's own config cache, tried in every CLAUDE_CONFIG_DIR entry.
+    Same source account_usage.py already uses."""
+    for path in _claude_config_paths(env):
+        try:
+            with open(path) as f:
+                cfg = json.load(f)
+            oauth = cfg.get("oauthAccount") or {}
+            uuid, email = oauth.get("accountUuid"), oauth.get("emailAddress")
+            if uuid:
+                return uuid, email
+        except Exception:
+            continue
+    return None, None
 
 
 def _last_history_sample(acct_uuid):
@@ -196,34 +247,39 @@ def reading_belongs_to_other_account(acct_uuid, seven_day, live_dir=None, now=No
 
     Claude Code hands each session the rate limits from that session's own
     last API response, but we can only ask ~/.claude.json which account is
-    logged in now. A session still running on the account you switched away
+    logged in now (every CLAUDE_CONFIG_DIR entry is asked). A session still running on the account you switched away
     from therefore sends that account's figures. The weekly reset time tells
     them apart: if it matches another account's current weekly window and not
     this account's, the reading is not ours and is not written."""
-    live_dir = live_dir or LIVE_DIR
+    folders = [live_dir] if live_dir else _live_dirs()
     new_reset = _as_epoch((seven_day or {}).get("resets_at"))
     if new_reset is None:
         return False
     now_ts = (now or datetime.datetime.now(tz=datetime.timezone.utc)).timestamp()
     own_reset = None
     others = []
-    try:
-        names = os.listdir(live_dir)
-    except OSError:
-        return False
-    for name in names:
-        if not name.endswith(".json") or name.startswith("."):
-            continue
+    names_found = False
+    for folder in folders:
         try:
-            with open(os.path.join(live_dir, name)) as f:
-                rec = json.load(f)
-        except (OSError, ValueError):
+            names = os.listdir(folder)
+        except OSError:
             continue
-        reset = _as_epoch(rec.get("sevenDayResetsAt"))
-        if name == f"{acct_uuid}.json":
-            own_reset = reset
-        elif reset is not None and reset > now_ts:
-            others.append(reset)
+        names_found = True
+        for name in names:
+            if not name.endswith(".json") or name.startswith("."):
+                continue
+            try:
+                with open(os.path.join(folder, name)) as f:
+                    rec = json.load(f)
+            except (OSError, ValueError):
+                continue
+            reset = _as_epoch(rec.get("sevenDayResetsAt"))
+            if name == f"{acct_uuid}.json":
+                own_reset = reset
+            elif reset is not None and reset > now_ts:
+                others.append(reset)
+    if not names_found:
+        return False
     if own_reset is not None and abs(own_reset - new_reset) <= SAME_WINDOW_SECONDS:
         return False
     if own_reset is not None and own_reset <= now_ts:
@@ -350,8 +406,10 @@ def main():
             acct_uuid = None  # another account's session; do not mislabel it
         if acct_uuid:
             try:
-                os.makedirs(LIVE_DIR, exist_ok=True)
-                out_path = os.path.join(LIVE_DIR, f"{acct_uuid}.json")
+                # Write the same snapshot under every listed config directory
+                # so a server that reads the full CLAUDE_CONFIG_DIR list finds
+                # it, whichever directory this session was started from.
+                folders = _live_dirs()
                 record = {
                     "accountUuid": acct_uuid,
                     "email": email,
@@ -362,13 +420,20 @@ def main():
                     "writtenAt": datetime.datetime.now(tz=datetime.timezone.utc).isoformat(timespec="seconds"),
                 }
                 previous = None
-                try:
-                    with open(out_path) as existing:
-                        previous = json.load(existing)
-                except (OSError, ValueError):
-                    previous = None
+                for folder in folders:
+                    try:
+                        with open(os.path.join(folder, f"{acct_uuid}.json")) as existing:
+                            previous = json.load(existing)
+                            break
+                    except (OSError, ValueError):
+                        continue
                 record = merge_live_record(previous, record)
-                write_live_file(out_path, record)
+                for folder in folders:
+                    try:
+                        os.makedirs(folder, exist_ok=True)
+                        write_live_file(os.path.join(folder, f"{acct_uuid}.json"), record)
+                    except Exception:
+                        pass
                 five_hour_for_hist = {"used_percentage": record.get("fiveHourPercent"), "resets_at": record.get("fiveHourResetsAt")}
                 seven_day_for_hist = {"used_percentage": record.get("sevenDayPercent"), "resets_at": record.get("sevenDayResetsAt")}
                 record_usage_history(acct_uuid, five_hour_for_hist, seven_day_for_hist)
