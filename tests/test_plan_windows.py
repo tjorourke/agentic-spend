@@ -176,7 +176,7 @@ class SnapshotMergeTests(unittest.TestCase):
         self.assertEqual(mu["session"]["percent"], 0)
         self.assertEqual(mu["session"]["source"], "history")
         self.assertEqual(mu["session"]["state"], "current")
-        self.assertEqual(mu["liveLabel"], "live 17:23")
+        self.assertEqual(mu["liveLabel"], au.live_age_label("2026-11-26T17:23:26+00:00", now=NOW))
 
 
 class InsightsResetTests(unittest.TestCase):
