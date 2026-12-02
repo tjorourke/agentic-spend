@@ -280,7 +280,7 @@ def _grokbot_insights(grokbot, now):
         out.append({
             "key": "grok-bot:" + str(acct.get("accountId") or "default"),
             "tool": "grok-bot",
-            "label": "Grok Bot" + (" (" + acct["plan"] + ")" if acct.get("plan") else ""),
+            "label": acct.get("label") or ("Grok Bot" + (" (" + acct["plan"] + ")" if acct.get("plan") else "")),
             "pct": round(float(pct), 1),
             "resetAt": iso(reset),
             "windowStart": iso(start),

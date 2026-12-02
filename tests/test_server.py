@@ -205,6 +205,33 @@ class LabelValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.validate_label_body({"accountUuid": "acct-1", "label": "x" * 81})
 
+    def test_accepts_a_grok_bot_account_key_with_a_pipe(self):
+        account, label, note, provided = server.validate_label_body({
+            "accountUuid": "grok-bot:oauth-provider|user_TESTACCOUNT0001",
+            "label": "  Desk  ",
+        })
+        self.assertEqual(account, "grok-bot:oauth-provider|user_TESTACCOUNT0001")
+        self.assertEqual(label, "Desk")
+        self.assertIsNone(note)
+        self.assertFalse(provided)
+
+    def test_rejects_a_grok_bot_key_with_a_slash_or_backslash(self):
+        with self.assertRaises(ValueError):
+            server.validate_label_body({
+                "accountUuid": "grok-bot:../../etc/passwd",
+                "label": "Desk",
+            })
+        with self.assertRaises(ValueError):
+            server.validate_label_body({
+                "accountUuid": "grok-bot:foo\\bar",
+                "label": "Desk",
+            })
+        with self.assertRaises(ValueError):
+            server.validate_label_body({
+                "accountUuid": "grok-bot:has space",
+                "label": "Desk",
+            })
+
     def test_save_preserves_an_existing_note(self):
         server.save_account_label("acct-9", "Work", "checked by hand", True)
         server.save_account_label("acct-9", "Home", None, False)
@@ -263,6 +290,18 @@ class LabelEndpointTests(unittest.TestCase):
         code, payload = self._request("GET", "/api/labels")
         self.assertEqual(code, 200)
         self.assertEqual(payload["labels"]["acct-1"]["label"], "Work")
+
+    def test_post_accepts_a_grok_bot_key_with_a_pipe(self):
+        code, payload = self._request(
+            "POST", "/api/labels",
+            {"accountUuid": "grok-bot:oauth-provider|user_TESTACCOUNT0001", "label": "Desk"},
+            {"Content-Type": "application/json"},
+        )
+        self.assertEqual(code, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["label"], "Desk")
+        code, payload = self._request("GET", "/api/labels")
+        self.assertEqual(payload["labels"]["grok-bot:oauth-provider|user_TESTACCOUNT0001"]["label"], "Desk")
 
     def test_foreign_origin_is_forbidden(self):
         code, payload = self._request(
@@ -410,6 +449,25 @@ class WithGrokSourcesTests(unittest.TestCase):
         self.assertEqual(len(bot), 1)
         self.assertEqual(bot[0]["kind"], "none")
         self.assertIsNone(bot[0]["weeklyLimitPercent"])
+
+    def test_each_grok_bot_account_gets_its_own_source_row_and_label(self):
+        grokbot = {
+            "found": True,
+            "accounts": [
+                {"accountId": "test-account-a", "current": True, "plan": "Pro",
+                 "weeklyPct": 12.5, "label": "Desk", "customLabel": "Desk"},
+                {"accountId": "test-account-b", "current": False, "plan": "Team",
+                 "weeklyPct": 44.0, "label": "Team (b)", "customLabel": None},
+                {"accountId": "test-account-c", "current": False, "plan": "Pro",
+                 "weeklyPct": 8.0, "label": "Lab", "customLabel": "Lab"},
+            ],
+        }
+        sources = server._with_grok_sources([], {"found": False}, {}, grokbot)
+        bot = [s for s in sources if s.get("grokBot")]
+        self.assertEqual(len(bot), 3)
+        self.assertEqual([s["label"] for s in bot], ["Desk", "Team (b)", "Lab"])
+        self.assertEqual(bot[0]["id"], "grok-bot:test-account-a")
+        self.assertEqual(bot[1]["weeklyLimitPercent"], 44.0)
 
 
 
