@@ -80,6 +80,71 @@ def _normalize_account_id(raw):
     return urllib.parse.unquote(raw.strip())
 
 
+def label_store_key(account_id):
+    """Key used in account-labels.json for a Grok Bot account."""
+    account_id = _normalize_account_id(account_id) or ""
+    return "grok-bot:" + account_id if account_id else None
+
+
+def short_account_id(account_id):
+    """A short, non-secret handle for fallback labels: the last path-like
+    segment, or the part after a pipe, trimmed to 12 characters."""
+    raw = _normalize_account_id(account_id) or ""
+    if not raw:
+        return ""
+    if "|" in raw:
+        tail = raw.rsplit("|", 1)[-1]
+        if tail.lower().startswith("user_"):
+            tail = tail[5:] or tail
+    elif re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        raw,
+    ):
+        tail = raw.replace("-", "")[-8:]
+    elif "-" in raw:
+        tail = raw.rsplit("-", 1)[-1] or raw
+    else:
+        tail = raw
+    if len(tail) <= 12:
+        return tail
+    return tail[:12]
+
+
+def custom_label(account_id, labels):
+    """The user-set name from account-labels.json, or None."""
+    if not labels or not account_id:
+        return None
+    for key in (label_store_key(account_id), account_id):
+        if not key:
+            continue
+        meta = labels.get(key)
+        if isinstance(meta, dict):
+            value = meta.get("label")
+        else:
+            value = meta
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def fallback_label(account):
+    """Plan name plus a short id, or Grok Bot when neither is known."""
+    plan = account.get("plan") or account.get("planLabel")
+    if isinstance(plan, str):
+        plan = plan.strip() or None
+    else:
+        plan = None
+    short = short_account_id(account.get("accountId"))
+    if plan and short:
+        return "%s (%s)" % (plan, short)
+    return plan or short or "Grok Bot"
+
+
+def resolved_label(account, labels=None):
+    named = custom_label(account.get("accountId"), labels)
+    return named or fallback_label(account)
+
+
 def _ms_to_iso(ms):
     if not isinstance(ms, (int, float)):
         return None
@@ -685,8 +750,14 @@ def default_timezone():
     return datetime.datetime.now().astimezone().tzinfo
 
 
-def collect(directory=None, store_path=None, now=None, tz=None):
-    """Discover the local cache, append history, and return the public report."""
+def collect(directory=None, store_path=None, now=None, tz=None, labels=None):
+    """Discover the local cache, append history, and return the public report.
+
+    Every account in the cache is included. Accounts that only exist in the
+    history file (their cache file is gone) are still returned, with
+    inCache set to False, so a second or third subscription is not hidden
+    just because its blob is missing today.
+    """
     directory = directory or persistence_dir()
     store_path = store_path or HISTORY_PATH
     tz = tz or default_timezone()
@@ -697,29 +768,30 @@ def collect(directory=None, store_path=None, now=None, tz=None):
             for snap in discovered:
                 store = merge_snapshot(store, snap, now=now)
             save_store(store, store_path)
-            accounts = []
-            for snap in discovered:
-                entry = (store.get("accounts") or {}).get(snap["accountId"]) or snap
-                accounts.append(_public_account(entry, tz=tz, now=now))
-            return {"found": True, "accounts": accounts, "source": "local-cache",
-                    "cacheDir": platform_info.tilde(directory)}
-        # No cache on disk: still return any previously stored accounts so a
-        # push/import is not wiped the next time the dashboard loads.
-        stored = []
+        accounts, seen = [], set()
+        for snap in discovered:
+            entry = (store.get("accounts") or {}).get(snap["accountId"]) or snap
+            accounts.append(_public_account(entry, tz=tz, now=now, in_cache=True, labels=labels))
+            seen.add(snap["accountId"])
+        # Previously stored accounts whose cache file is not on disk now.
         for account_id, entry in (store.get("accounts") or {}).items():
-            if not isinstance(entry, dict):
+            if account_id in seen or not isinstance(entry, dict):
                 continue
             row = dict(entry)
             row.setdefault("accountId", account_id)
             if row.get("weeklyPct") is None:
                 continue
-            stored.append(_public_account(row, tz=tz, now=now))
-        stored.sort(key=lambda a: (not a.get("current"), a.get("accountId") or ""))
-        return {"found": bool(stored), "accounts": stored, "source": "store" if stored else None,
+            row["current"] = False
+            accounts.append(_public_account(row, tz=tz, now=now, in_cache=False, labels=labels))
+        accounts.sort(key=lambda a: (not a.get("current"), a.get("label") or "", a.get("accountId") or ""))
+        source = "local-cache" if discovered else ("store" if accounts else None)
+        if discovered and any(not a.get("inCache") for a in accounts):
+            source = "local-cache+store"
+        return {"found": bool(accounts), "accounts": accounts, "source": source,
                 "cacheDir": platform_info.tilde(directory)}
 
 
-def _public_account(entry, tz=None, now=None):
+def _public_account(entry, tz=None, now=None, in_cache=True, labels=None):
     history = list(entry.get("history") or [])
     usage = daily_usage_from_history(
         history,
@@ -727,9 +799,13 @@ def _public_account(entry, tz=None, now=None):
         now=now,
         current_reset_at=entry.get("resetAt"),
     )
+    named = custom_label(entry.get("accountId"), labels)
     return {
         "accountId": entry.get("accountId"),
         "current": bool(entry.get("current")),
+        "inCache": bool(in_cache),
+        "customLabel": named,
+        "label": named or fallback_label(entry),
         "plan": entry.get("plan"),
         "planLabel": entry.get("planLabel"),
         "weeklyPct": entry.get("weeklyPct"),

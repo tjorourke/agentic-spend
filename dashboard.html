@@ -334,6 +334,18 @@
   body.no-agents #view-overview { display: none !important; }
   #grokBotTodayCard .today-fig { font-size: 1.35rem; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
   #grokBotTodayCard .today-note { margin-top: 0.25rem; }
+  #grokBotCards {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+  #grokBotCards.grokbot-many {
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  }
+  #grokBotDailyChartLegend, #grokBotWeeklyChartLegend, #grokBotHourlyChartLegend {
+    display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; margin-top: 0.4rem;
+  }
   .bar-rect { fill: var(--accent); transition: opacity 0.1s; }
   .bar-rect:hover { opacity: 0.75; }
   .gridline { stroke: var(--border); stroke-width: 1; }
@@ -997,6 +1009,7 @@
         <span class="muted" id="grokBotDailyChartNote"></span>
       </div>
       <svg id="grokBotDailyChart" role="img" aria-label="Grok Bot usage by day, percent of weekly limit"></svg>
+      <div class="acct-legend" id="grokBotDailyChartLegend"></div>
     </div>
 
     <div class="card" id="grokBotWeeklyCard" style="margin-top: 1rem; display:none;">
@@ -1005,6 +1018,7 @@
         <span class="muted" id="grokBotWeeklyChartNote"></span>
       </div>
       <svg id="grokBotWeeklyChart" role="img" aria-label="Grok Bot usage by week, percent of weekly limit"></svg>
+      <div class="acct-legend" id="grokBotWeeklyChartLegend"></div>
       <div class="muted" id="grokBotWeeklyPartialNote" style="margin-top:0.4rem;"></div>
     </div>
 
@@ -1014,6 +1028,7 @@
       <div id="grokBotHourlyChartWrap" style="display:none; margin-top:1.2rem; padding-top:1rem; border-top:1px solid var(--border);">
         <div class="card-head" style="margin-bottom:0.3rem;"><h2 style="font-size:0.85rem;">Grok Bot usage by hour <span class="h2-unit">% of weekly limit, not priced</span></h2><span class="muted" id="grokBotHourlyChartNote"></span></div>
         <svg id="grokBotHourlyChart" role="img" aria-label="Grok Bot usage by hour, percent of weekly limit"></svg>
+        <div class="acct-legend" id="grokBotHourlyChartLegend"></div>
       </div>
     </div>
 
@@ -1292,6 +1307,28 @@ function preferredGrokBotAccount() {
   return accounts.find(a => a.current) || accounts[0] || null;
 }
 
+// Distinct colours for any number of Grok Bot accounts. First colour follows
+// the theme accent; the rest are fixed, readable on light and dark.
+const GROKBOT_COLOURS = ['var(--accent)', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0369a1', '#3f6212', '#9d174d', '#155e75', '#854d0e'];
+function grokBotColour(index) {
+  return GROKBOT_COLOURS[index % GROKBOT_COLOURS.length];
+}
+function grokBotAccountLabel(a) {
+  if (!a) return 'Grok Bot';
+  return a.label || a.customLabel || a.plan || 'Grok Bot';
+}
+function grokBotLegendHtml(accounts) {
+  return accounts.map((a, i) =>
+    `<span class="item"><span class="swatch" style="background:${grokBotColour(i)};"></span>${escHtml(grokBotAccountLabel(a))}</span>`
+  ).join('');
+}
+function setGrokBotLegend(id, accounts) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!accounts || accounts.length < 2) { el.innerHTML = ''; return; }
+  el.innerHTML = grokBotLegendHtml(accounts);
+}
+
 function showGrokBotUsage(filterValue) {
   if (!sourcePresent('grok-bot')) return false;
   if (!filterValue || filterValue === 'all' || filterValue === 'grok') return true;
@@ -1404,17 +1441,19 @@ function fillGrokBotSettingsNote() {
     return;
   }
   const bits = accounts.map(a => {
-    const plan = a.plan || 'plan';
+    const name = grokBotAccountLabel(a);
     const pct = a.weeklyPct != null ? formatPct(a.weeklyPct) + '% used' : 'no figure';
-    return `${plan}: ${pct}, last read ${a.updatedAt ? new Date(a.updatedAt).toLocaleString() : 'unknown'}`;
+    const when = a.updatedAt ? new Date(a.updatedAt).toLocaleString() : 'unknown';
+    const where = a.inCache === false ? ('last read ' + when + ', cache file not on this machine now') : ('last read ' + when);
+    return `${name}: ${pct}, ${where}`;
   });
-  el.textContent = 'Read automatically from the Grok Bot app\'s local usage cache on ' + here() + '. ' + bits.join(' · ') + '. The Grok tab\'s Limits section shows the weekly share, reset time, and any extra credits. A push script is included for machines that do not have the app.';
+  el.textContent = 'Read automatically from the Grok Bot app\'s local usage cache on ' + here() + '. ' + bits.join(' · ') + '. The Grok tab\'s Limits section shows the weekly share, reset time, and any extra credits. A push script is included for machines that do not have the app. Set a name for each account in Account names above.';
 }
 
 function renderGrokBotCards() {
   const box = document.getElementById('grokBotCards');
   if (!box) return;
-  if (!sourcePresent('grok-bot')) { box.innerHTML = ''; return; }
+  if (!sourcePresent('grok-bot')) { box.classList.remove('grokbot-many'); box.innerHTML = ''; return; }
   const accounts = grokBotAccounts();
   if (!accounts.length) {
     box.innerHTML = `<div class="card">
@@ -1424,19 +1463,23 @@ function renderGrokBotCards() {
     return;
   }
   const multi = accounts.length > 1;
-  box.innerHTML = accounts.map(a => {
+  box.classList.toggle('grokbot-many', multi);
+  box.innerHTML = accounts.map((a, index) => {
     const pct = a.weeklyPct;
     const stale = grokBotIsStale(a.updatedAt);
-    const title = multi
-      ? `Grok Bot: ${a.current ? 'current account' : (a.plan || 'account')}`
-      : 'Grok Bot';
+    const title = a.customLabel || (multi ? grokBotAccountLabel(a) : 'Grok Bot');
     const planBits = [a.plan, a.planLabel && a.planLabel !== a.plan ? a.planLabel : null].filter(Boolean).map(escHtml).join(' · ');
     const updated = a.updatedAt
       ? new Date(a.updatedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
       : 'unknown';
-    const asOf = stale
-      ? `last updated ${updated} (stale, older than 12 hours; open the Grok Bot app to refresh the cache)`
-      : `last updated ${updated}`;
+    let asOf;
+    if (a.inCache === false) {
+      asOf = `last read ${updated}`;
+    } else if (stale) {
+      asOf = `last updated ${updated} (stale, older than 12 hours; open the Grok Bot app to refresh the cache)`;
+    } else {
+      asOf = `last updated ${updated}`;
+    }
     const credits = a.creditsUsd != null
       ? `$${Number(a.creditsUsd).toFixed(2)} of extra credits left`
       : 'No extra-credits figure in this cache reading.';
@@ -1449,11 +1492,11 @@ function renderGrokBotCards() {
         <h2>${escHtml(title)}</h2>
         <span class="muted">${escHtml(asOf)}</span>
       </div>
-      <p class="muted">${planBits || 'Plan name not in the cache'}${a.current && multi ? ' · signed in now' : ''}</p>
+      <p class="muted">${planBits || 'Plan name not in the cache'}${a.current && multi ? ' · signed in now' : ''}${a.inCache === false ? ' · cache file not on this machine now' : ''}</p>
       <div class="usage-rows">
         <div class="usage-row">
           <div class="usage-row-label">This week <span class="muted">${escHtml(fmtResetCountdown(a.resetAt) || 'reset time unknown')}</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(pct ?? 0, 100)}%"></div></div>
+          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(pct ?? 0, 100)}%; background:${grokBotColour(index)};"></div></div>
           <div class="usage-row-pct tnum">${pct != null ? escHtml(formatPct(pct)) + '%' : '—'}</div>
         </div>
       </div>
@@ -3182,6 +3225,7 @@ function escAttr(s) {
 function escHtml(s) { return escAttr(s).replace(/>/g, '&gt;'); }
 function isUnlabelledAccount(a) {
   if (!a || !a.accountUuid || a.accountUuid === 'unknown-session') return false;
+  if (Object.prototype.hasOwnProperty.call(a, 'customLabel')) return !a.customLabel;
   const label = String(a.label || '').trim();
   if (!label || label === a.accountUuid) return true;
   return /^Unlabeled\b/i.test(label);
@@ -3189,13 +3233,21 @@ function isUnlabelledAccount(a) {
 
 function nameableAccounts() {
   const byId = new Map();
-  const add = (accountUuid, label, note) => {
+  const add = (accountUuid, label, note, extra) => {
     if (!accountUuid || accountUuid === 'unknown-session' || byId.has(accountUuid)) return;
-    byId.set(accountUuid, { accountUuid, label: label || '', note: note || null });
+    byId.set(accountUuid, Object.assign({ accountUuid, label: label || '', note: note || null }, extra || {}));
   };
   (data && data.accounts || []).forEach(a => add(a.accountUuid, a.label, a.note));
   (data && data.maxUsage || []).forEach(mu => add(mu.accountUuid, mu.label, null));
   (data && data.sources || []).forEach(s => { if (s.tool === 'claude') add(s.id, s.label, null); });
+  grokBotAccounts().forEach(a => {
+    if (!a.accountId) return;
+    add('grok-bot:' + a.accountId, a.customLabel || '', null, {
+      customLabel: a.customLabel || null,
+      fallbackLabel: a.label || '',
+      kind: 'Grok Bot',
+    });
+  });
   return [...byId.values()].sort((a, b) => {
     const rank = row => isUnlabelledAccount(row) ? 0 : 1;
     if (rank(a) !== rank(b)) return rank(a) - rank(b);
@@ -3227,12 +3279,14 @@ function accountNamesSectionHtml() {
   const rows = nameableAccounts();
   const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names</div>
     <div class="muted" style="margin-bottom:0.5rem;">Names are saved on this machine only, in account-labels.json. Rename any account here and the new name shows on every page.</div>`;
-  if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No Claude accounts found on this machine yet.</div>';
+  if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>';
   const body = rows.map(a => {
     const unnamed = isUnlabelledAccount(a);
+    const shown = unnamed ? (a.fallbackLabel || 'No name yet') : a.label;
+    const kind = a.kind ? `<div class="muted">${escHtml(a.kind)}</div>` : '';
     return `<tr>
-      <td><div>${escHtml(unnamed ? 'No name yet' : a.label)}</div><div class="muted tnum">${escHtml(a.accountUuid)}</div></td>
-      <td>${settingsLabelInputHtml(a.accountUuid, a.label, unnamed)}</td>
+      <td><div>${escHtml(shown)}</div>${kind}<div class="muted tnum">${escHtml(a.accountUuid)}</div></td>
+      <td>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}</td>
     </tr>`;
   }).join('');
   return intro + `<table class="settings-label-table" style="margin-bottom:0.9rem;">
@@ -3257,6 +3311,29 @@ function applyLabelLocally(accountUuid, label, note) {
       if (s.maxUsage) s.maxUsage.label = label;
     }
   });
+  if (String(accountUuid).startsWith('grok-bot:')) {
+    const id = String(accountUuid).slice('grok-bot:'.length);
+    grokBotAccounts().forEach(a => {
+      if (a.accountId === id) {
+        a.customLabel = label;
+        a.label = label;
+      }
+    });
+    (data.sources || []).forEach(s => {
+      if (s.tool !== 'grok-bot') return;
+      const acct = s.grokBotAccount || {};
+      if (s.id === accountUuid || s.id === 'grok-bot' || acct.accountId === id) {
+        s.label = label;
+        if (s.grokBotAccount) {
+          s.grokBotAccount.customLabel = label;
+          s.grokBotAccount.label = label;
+        }
+      }
+    });
+    (data.planInsights || []).forEach(p => {
+      if (p && p.key === accountUuid) p.label = label;
+    });
+  }
 }
 
 async function saveAccountLabel(accountUuid, label, statusEl) {
@@ -5844,6 +5921,75 @@ function drawPctBarChart(svg, rows, axisSuffix, ariaLabel, onPick) {
   });
 }
 
+function drawPctLineChart(svg, categories, series, axisSuffix, ariaLabel, onPick) {
+  svg.innerHTML = '';
+  labelSvg(svg, ariaLabel || '');
+  const ns = 'http://www.w3.org/2000/svg';
+  const W = svg.clientWidth || 900, H = 140, padL = 46, padB = 20, padT = 6;
+  sizeSvg(svg, W, H);
+  if (!categories.length || !series.length) return;
+  const values = series.flatMap(s => (s.values || []).filter(v => v != null && !Number.isNaN(v)));
+  const max = Math.max(0.01, ...values, 0.01);
+  const niceMax = max * 1.15;
+  const plotW = W - padL - 10, plotH = H - padT - padB;
+  const xOf = i => padL + (categories.length === 1 ? plotW / 2 : (i / (categories.length - 1)) * plotW);
+  const yOf = v => padT + plotH - (Math.max(0, v) / niceMax) * plotH;
+  for (let i = 0; i <= 2; i++) {
+    const y = padT + plotH - (i / 2) * plotH;
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', padL); line.setAttribute('x2', W - 5);
+    line.setAttribute('y1', y); line.setAttribute('y2', y);
+    line.setAttribute('class', 'gridline');
+    svg.appendChild(line);
+    const label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', 4); label.setAttribute('y', y + 3);
+    label.setAttribute('class', 'axis-label');
+    label.textContent = formatPct((i / 2) * niceMax) + axisSuffix;
+    svg.appendChild(label);
+  }
+  series.forEach(s => {
+    const pts = (s.values || []).map((v, i) => v == null || Number.isNaN(v) ? null : { i, v, x: xOf(i), y: yOf(v) });
+    let pathD = '';
+    let drawing = false;
+    pts.forEach(p => {
+      if (!p) { drawing = false; return; }
+      pathD += (drawing ? 'L' : 'M') + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ' ';
+      drawing = true;
+    });
+    if (pathD) {
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', pathD.trim());
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', s.color);
+      path.setAttribute('stroke-width', '2');
+      path.setAttribute('stroke-linejoin', 'round');
+      path.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(path);
+    }
+    pts.forEach(p => {
+      if (!p) return;
+      const cat = categories[p.i] || {};
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y); dot.setAttribute('r', 2.5);
+      dot.setAttribute('fill', s.color);
+      const title = document.createElementNS(ns, 'title');
+      title.textContent = `${s.label}: ${signedPct(p.v)}% of weekly limit` + (cat.label ? ` (${cat.tick || cat.label})` : '');
+      dot.appendChild(title);
+      if (onPick && cat.label) makePickable(dot, `${s.label}, ${cat.label}, ${signedPct(p.v)}% of weekly limit. Open this day`, () => onPick(cat));
+      svg.appendChild(dot);
+    });
+  });
+  const labelEvery = Math.max(1, Math.ceil(categories.length / 8));
+  categories.forEach((c, i) => {
+    if (i % labelEvery !== 0 && i !== categories.length - 1) return;
+    const t = document.createElementNS(ns, 'text');
+    t.setAttribute('x', xOf(i)); t.setAttribute('y', H - 4);
+    t.setAttribute('class', 'axis-label'); t.setAttribute('text-anchor', 'middle');
+    t.textContent = c.tick || c.label;
+    svg.appendChild(t);
+  });
+}
+
 function grokBotUsageLine(usedPct, coverageStart, coverageComplete) {
   const since = (!coverageComplete && coverageStart) ? ` (${formatCoverageSince(coverageStart)})` : '';
   return `${signedPct(usedPct)}% of weekly limit${since}`;
@@ -5867,8 +6013,8 @@ function renderGrokBotTodayCard(cutoff, windowEnd, isSingleDay) {
   const when = (day === todayStr()) ? 'today' : day;
   const rows = accounts.map(a => {
     const rec = (a.dailyUsage || []).find(d => d.date === day) || { usedPct: 0 };
-    const suffix = accounts.length > 1 && (a.plan || a.planLabel || a.accountId)
-      ? ` <span class="muted">${escHtml(a.plan || a.planLabel || '')}</span>`
+    const suffix = accounts.length > 1
+      ? ` <span class="muted">${escHtml(grokBotAccountLabel(a))}</span>`
       : '';
     return `<div>
       <div class="today-fig">Grok Bot ${escHtml(when)}: ${escHtml(grokBotUsageLine(rec.usedPct, rec.coverageStart, rec.coverageComplete))}${suffix}</div>
@@ -5886,6 +6032,7 @@ function renderGrokBotDailyChart(cutoff, windowEnd) {
   if (!showGrokBotUsage(agent) || !grokBotUsedInRange(cutoff, windowEnd)) {
     card.style.display = 'none';
     svg.innerHTML = '';
+    setGrokBotLegend('grokBotDailyChartLegend', []);
     return;
   }
   card.style.display = '';
@@ -5896,16 +6043,49 @@ function renderGrokBotDailyChart(cutoff, windowEnd) {
     cursor = addDays(cursor, 1);
     if (days.length > 400) break;
   }
-  const acct = preferredGrokBotAccount();
-  const byDate = {};
-  grokBotDaysInRange(cutoff, windowEnd, acct).forEach(d => { byDate[d.date] = d; });
-  const rows = days.map(date => ({
-    label: date,
-    tick: date.slice(5),
-    value: (byDate[date] && byDate[date].usedPct) || 0,
-  }));
-  note.textContent = `${cutoff} to ${windowEnd} · percent of weekly limit, not priced`;
-  drawPctBarChart(svg, rows, '%', `Grok Bot usage by day from ${cutoff} to ${windowEnd}, percent of weekly limit`, r => openDay(r.label));
+  const accounts = grokBotAccounts();
+  const categories = days.map(date => ({ label: date, tick: date.slice(5) }));
+  if (accounts.length <= 1) {
+    const acct = accounts[0] || preferredGrokBotAccount();
+    const byDate = {};
+    grokBotDaysInRange(cutoff, windowEnd, acct).forEach(d => { byDate[d.date] = d; });
+    const rows = days.map(date => ({
+      label: date,
+      tick: date.slice(5),
+      value: (byDate[date] && byDate[date].usedPct) || 0,
+    }));
+    note.textContent = `${cutoff} to ${windowEnd} · percent of weekly limit, not priced`;
+    setGrokBotLegend('grokBotDailyChartLegend', []);
+    drawPctBarChart(svg, rows, '%', `Grok Bot usage by day from ${cutoff} to ${windowEnd}, percent of weekly limit`, r => openDay(r.label));
+    return;
+  }
+  const series = accounts.map((acct, i) => {
+    const byDate = {};
+    grokBotDaysInRange(cutoff, windowEnd, acct).forEach(d => { byDate[d.date] = d; });
+    return {
+      label: grokBotAccountLabel(acct),
+      color: grokBotColour(i),
+      values: days.map(date => (byDate[date] && byDate[date].usedPct) || 0),
+    };
+  });
+  note.textContent = `${cutoff} to ${windowEnd} · percent of weekly limit, not priced. Each line is one account; percentages are not added together.`;
+  setGrokBotLegend('grokBotDailyChartLegend', accounts);
+  drawPctLineChart(svg, categories, series, '%', `Grok Bot usage by day from ${cutoff} to ${windowEnd}, percent of weekly limit, one line per account`, r => openDay(r.label));
+}
+
+function grokBotWindowsForAccount(account, cutoff, windowEnd, allWindows) {
+  const windows = (account && account.windows) || [];
+  if (allWindows) return windows.slice();
+  return windows.filter(w => {
+    if (w.current) return true;
+    const resetDate = localIsoDate(w.resetAt);
+    const first = localIsoDate(w.firstReadingAt);
+    const last = localIsoDate(w.lastReadingAt);
+    if (resetDate && resetDate >= cutoff && resetDate <= windowEnd) return true;
+    if (first && first <= windowEnd && (last || first) >= cutoff) return true;
+    if (last && last >= cutoff && last <= windowEnd) return true;
+    return false;
+  });
 }
 
 function renderGrokBotWeeklyChart(cutoff, windowEnd) {
@@ -5915,34 +6095,77 @@ function renderGrokBotWeeklyChart(cutoff, windowEnd) {
   const partialNote = document.getElementById('grokBotWeeklyPartialNote');
   if (!card || !svg) return;
   const presetLong = !customFrom && !customTo && (range === 30 || range >= 9999);
-  const windows = presetLong && showGrokBotUsage(agent) ? grokBotWindowsInRange(cutoff, windowEnd, range >= 9999) : [];
-  if (!windows.length) {
+  const accounts = grokBotAccounts();
+  const allWindows = range >= 9999;
+  const byAccount = presetLong && showGrokBotUsage(agent)
+    ? accounts.map(a => ({ account: a, windows: grokBotWindowsForAccount(a, cutoff, windowEnd, allWindows) }))
+    : [];
+  const anyWindows = byAccount.some(row => row.windows.length);
+  if (!anyWindows) {
     card.style.display = 'none';
     svg.innerHTML = '';
+    setGrokBotLegend('grokBotWeeklyChartLegend', []);
     if (partialNote) partialNote.textContent = '';
     return;
   }
   card.style.display = '';
-  const rows = windows.map(w => ({
-    label: weeklyWindowLabel(w),
-    tick: formatResetDateLabel(w.resetAt),
-    value: w.peakPct || 0,
-    title: weeklyWindowLabel(w) + (w.partialCoverage ? (' · partial coverage, readings started ' + formatCoverageStarted(w.firstReadingAt)) : ''),
-  }));
-  if (note) {
-    note.textContent = range >= 9999
-      ? 'Peak share of each weekly limit, not priced'
-      : (cutoff + ' to ' + windowEnd + ' · peak share of each weekly limit, not priced');
-  }
-  drawPctBarChart(svg, rows, '%', 'Grok Bot usage by week, percent of weekly limit');
-  const titles = svg.querySelectorAll('rect.bar-rect title');
-  titles.forEach((t, i) => { if (rows[i] && rows[i].title) t.textContent = rows[i].tick + ': ' + rows[i].title; });
+  const partials = byAccount.flatMap(row => row.windows.filter(w => w.partialCoverage).map(w => ({ w, account: row.account })));
   if (partialNote) {
-    const partials = windows.filter(w => w.partialCoverage);
     partialNote.textContent = partials.length
-      ? partials.map(w => 'The week resetting ' + formatResetDateLabel(w.resetAt) + ' has partial coverage (readings started ' + formatCoverageStarted(w.firstReadingAt) + ').').join(' ')
+      ? partials.map(({ w, account }) => {
+          const who = accounts.length > 1 ? (grokBotAccountLabel(account) + ': ') : '';
+          return who + 'The week resetting ' + formatResetDateLabel(w.resetAt) + ' has partial coverage (readings started ' + formatCoverageStarted(w.firstReadingAt) + ').';
+        }).join(' ')
       : '';
   }
+  if (accounts.length <= 1) {
+    const windows = (byAccount[0] && byAccount[0].windows) || [];
+    const rows = windows.map(w => ({
+      label: weeklyWindowLabel(w),
+      tick: formatResetDateLabel(w.resetAt),
+      value: w.peakPct || 0,
+      title: weeklyWindowLabel(w) + (w.partialCoverage ? (' · partial coverage, readings started ' + formatCoverageStarted(w.firstReadingAt)) : ''),
+    }));
+    if (note) {
+      note.textContent = range >= 9999
+        ? 'Peak share of each weekly limit, not priced'
+        : (cutoff + ' to ' + windowEnd + ' · peak share of each weekly limit, not priced');
+    }
+    setGrokBotLegend('grokBotWeeklyChartLegend', []);
+    drawPctBarChart(svg, rows, '%', 'Grok Bot usage by week, percent of weekly limit');
+    const titles = svg.querySelectorAll('rect.bar-rect title');
+    titles.forEach((t, i) => { if (rows[i] && rows[i].title) t.textContent = rows[i].tick + ': ' + rows[i].title; });
+    return;
+  }
+  const dayMap = new Map();
+  byAccount.forEach(row => {
+    row.windows.forEach(w => {
+      const day = localIsoDate(w.resetAt);
+      if (!day) return;
+      if (!dayMap.has(day)) dayMap.set(day, { label: day, tick: formatResetDateLabel(w.resetAt) });
+    });
+  });
+  const categories = [...dayMap.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const series = byAccount.map((row, i) => {
+    const byDay = {};
+    row.windows.forEach(w => {
+      const day = localIsoDate(w.resetAt);
+      if (day) byDay[day] = w.peakPct || 0;
+    });
+    return {
+      label: grokBotAccountLabel(row.account),
+      color: grokBotColour(i),
+      values: categories.map(c => (Object.prototype.hasOwnProperty.call(byDay, c.label) ? byDay[c.label] : null)),
+    };
+  });
+  if (note) {
+    note.textContent = (range >= 9999
+      ? 'Peak share of each weekly limit, not priced'
+      : (cutoff + ' to ' + windowEnd + ' · peak share of each weekly limit, not priced'))
+      + '. Each line is one account; percentages are not added together.';
+  }
+  setGrokBotLegend('grokBotWeeklyChartLegend', accounts);
+  drawPctLineChart(svg, categories, series, '%', 'Grok Bot usage by week, percent of weekly limit, one line per account');
 }
 
 function grokBotWeeklyChartHtml(windows) {
@@ -5986,24 +6209,46 @@ function renderGrokBotHourlyChart(today) {
   const svg = document.getElementById('grokBotHourlyChart');
   const note = document.getElementById('grokBotHourlyChartNote');
   if (!wrap || !svg) return;
-  const acct = preferredGrokBotAccount();
-  const hours = ((acct && acct.hourlyUsage) || []).filter(h => h.date === today && (h.usedPct || 0) > 0);
-  if (!showGrokBotUsage(agent) || !hours.length) {
+  const accounts = grokBotAccounts();
+  const hoursFor = acct => ((acct && acct.hourlyUsage) || []).filter(h => h.date === today && (h.usedPct || 0) > 0);
+  const used = accounts.filter(a => hoursFor(a).length);
+  if (!showGrokBotUsage(agent) || !used.length) {
     wrap.style.display = 'none';
     svg.innerHTML = '';
+    setGrokBotLegend('grokBotHourlyChartLegend', []);
     return;
   }
   wrap.style.display = '';
-  const byHour = {};
-  hours.forEach(h => { byHour[h.hour] = h.usedPct; });
-  const lastHour = Math.max(...hours.map(h => h.hour), new Date().getHours());
-  const rows = [];
+  const lastHour = Math.max(
+    ...used.flatMap(a => hoursFor(a).map(h => h.hour)),
+    new Date().getHours(),
+  );
+  const categories = [];
   for (let hr = 0; hr <= lastHour; hr++) {
-    const hh = String(hr).padStart(2, '0');
-    rows.push({ label: hh + ':00', tick: hh + ':00', value: byHour[hr] || 0 });
+    const hh = String(hr).padStart(2, '0') + ':00';
+    categories.push({ label: hh, tick: hh });
   }
-  if (note) note.textContent = 'Percent of weekly limit, not priced';
-  drawPctBarChart(svg, rows, '%', 'Grok Bot usage by hour today, percent of weekly limit');
+  if (used.length <= 1) {
+    const byHour = {};
+    hoursFor(used[0]).forEach(h => { byHour[h.hour] = h.usedPct; });
+    const rows = categories.map((c, hr) => ({ label: c.label, tick: c.tick, value: byHour[hr] || 0 }));
+    if (note) note.textContent = 'Percent of weekly limit, not priced';
+    setGrokBotLegend('grokBotHourlyChartLegend', []);
+    drawPctBarChart(svg, rows, '%', 'Grok Bot usage by hour today, percent of weekly limit');
+    return;
+  }
+  const series = used.map((acct, i) => {
+    const byHour = {};
+    hoursFor(acct).forEach(h => { byHour[h.hour] = h.usedPct; });
+    return {
+      label: grokBotAccountLabel(acct),
+      color: grokBotColour(accounts.indexOf(acct) >= 0 ? accounts.indexOf(acct) : i),
+      values: categories.map((c, hr) => byHour[hr] || 0),
+    };
+  });
+  if (note) note.textContent = 'Percent of weekly limit, not priced. Each line is one account; percentages are not added together.';
+  setGrokBotLegend('grokBotHourlyChartLegend', used);
+  drawPctLineChart(svg, categories, series, '%', 'Grok Bot usage by hour today, percent of weekly limit, one line per account');
 }
 
 // ---- 1.8.6 Overview: tool tabs, Today strip, 14-day chart, plan rows ----
@@ -6286,7 +6531,12 @@ const expandedPlanRows = new Set();
 function planRowKey(s) {
   if (s.tool === 'claude') return 'claude:' + s.id;
   if (s.tool === 'codex') return 'codex:primary';
-  if (s.grokBot) { const p = (data.planInsights || []).find(q => q.tool === 'grok-bot'); return p ? p.key : 'grok-bot'; }
+  if (s.grokBot) {
+    const acct = s.grokBotAccount || {};
+    if (acct.accountId) return 'grok-bot:' + acct.accountId;
+    if (s.id && String(s.id).startsWith('grok-bot')) return s.id;
+    return 'grok-bot';
+  }
   return s.tool + ':' + (s.id || '');
 }
 function collapsePlanRows(box) {

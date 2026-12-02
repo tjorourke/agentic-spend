@@ -49,7 +49,10 @@ import token_sources
 import app_version
 
 PORT = int(os.environ.get("AGENTIC_SPEND_PORT", "8787"))
-_LABEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
+# Claude uuids and Grok Bot ids (which may include |, %, +, @). Still rejects
+# slashes, spaces and other path or injection characters. Up to 220 characters
+# so a grok-bot: prefix plus a long account id fits.
+_LABEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:|%+\-@]{0,219}$")
 _LABEL_MAX = 80
 _NOTE_MAX = 500
 _LABEL_BODY_MAX = 8192
@@ -461,13 +464,14 @@ def _with_grok_sources(sources, grok_report, plans, grokbot=None):
     if accounts:
         multi = len(accounts) > 1
         for acct in accounts:
-            if multi:
-                suffix = "current" if acct.get("current") else (acct.get("plan") or "account")
-                label = f"Grok Bot ({suffix})"
-                source_id = "grok-bot:" + (acct.get("accountId") or suffix)
+            acct_id = acct.get("accountId")
+            if multi and acct_id:
+                source_id = "grok-bot:" + acct_id
+            elif multi:
+                source_id = "grok-bot:" + ("current" if acct.get("current") else "account")
             else:
-                label = "Grok Bot"
                 source_id = "grok-bot"
+            label = acct.get("label") or ("Grok Bot" if not multi else "Grok Bot account")
             sources.append({
                 "id": source_id,
                 "tool": "grok-bot",
@@ -552,7 +556,7 @@ def refresh_usage(force=False):
         max_usage = account_usage.get_max_usage_snapshots()
         plans = account_usage.load_plans()
         try:
-            grokbot = grokbot_usage.collect()
+            grokbot = grokbot_usage.collect(labels=labels)
         except Exception:
             grokbot = {"found": False, "accounts": [], "source": None}
 
@@ -689,7 +693,11 @@ def _record_allowance(payload):
 def sample_grokbot_usage():
     """Read the Grok Bot cache and append history. Cheap, no network."""
     try:
-        return grokbot_usage.collect()
+        try:
+            labels = account_usage.load_labels()
+        except Exception:
+            labels = None
+        return grokbot_usage.collect(labels=labels)
     except Exception:
         return None
 
@@ -959,8 +967,9 @@ def validate_label_body(body):
     """accountUuid + label (+ optional note) for account-labels.json.
 
     accountUuid is an id we already discovered at runtime (or the synthetic
-    unknown-session bucket). It is checked as a short token so a request
-    cannot smuggle a path or a blob. label is the display name the user typed.
+    unknown-session bucket, or a grok-bot:<accountId> key). It is checked so a
+    request cannot smuggle a path or a blob. label is the display name the
+    user typed.
     """
     if not isinstance(body, dict):
         raise ValueError("JSON object required")
@@ -1001,6 +1010,9 @@ def _apply_label_to_cached_usage(cached, account_uuid, entry):
             if isinstance(row, dict) and row.get("accountUuid") == account_uuid:
                 row["label"] = entry["label"]
                 row["note"] = entry.get("note")
+    grok_id = None
+    if isinstance(account_uuid, str) and account_uuid.startswith("grok-bot:"):
+        grok_id = account_uuid[len("grok-bot:"):]
     for src in cached.get("sources") or []:
         if not isinstance(src, dict):
             continue
@@ -1009,6 +1021,24 @@ def _apply_label_to_cached_usage(cached, account_uuid, entry):
             mu = src.get("maxUsage")
             if isinstance(mu, dict):
                 mu["label"] = entry["label"]
+        if src.get("tool") == "grok-bot" and grok_id:
+            acct = src.get("grokBotAccount") if isinstance(src.get("grokBotAccount"), dict) else {}
+            if src.get("id") in (account_uuid, "grok-bot") or acct.get("accountId") == grok_id:
+                src["label"] = entry["label"]
+                if acct:
+                    acct["customLabel"] = entry["label"]
+                    acct["label"] = entry["label"]
+                    src["grokBotAccount"] = acct
+    if grok_id:
+        grok = cached.get("grokBot") if isinstance(cached.get("grokBot"), dict) else None
+        if grok:
+            for acct in grok.get("accounts") or []:
+                if isinstance(acct, dict) and acct.get("accountId") == grok_id:
+                    acct["customLabel"] = entry["label"]
+                    acct["label"] = entry["label"]
+        for insight in cached.get("planInsights") or []:
+            if isinstance(insight, dict) and insight.get("key") == account_uuid:
+                insight["label"] = entry["label"]
 
 
 def save_account_label(account_uuid, label, note, note_provided):
@@ -1582,7 +1612,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             saved = grokbot_usage.apply_push(body)
             with _lock:
                 _cache["ts"] = 0.0
-            self._send_json({"ok": True, "account": saved, "grokBot": grokbot_usage.collect()})
+            self._send_json({"ok": True, "account": saved, "grokBot": sample_grokbot_usage() or grokbot_usage.collect()})
         except ValueError as e:
             self._send_json({"ok": False, "error": str(e)}, code=400)
         except Exception as e:

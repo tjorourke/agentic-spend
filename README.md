@@ -738,8 +738,14 @@ match a manual plan note you've saved, the UI flags it rather than silently pref
   not there yet, the card explains how to get one: open the Grok Bot app so it can write the
   snapshot, then refresh. For a machine without the app, `scripts/grokbot-push.sh` can POST a
   JSON snapshot (or a pasted usage report) to `http://127.0.0.1:8787/api/grokbot`, or write
-  the file directly if the server is down. Several Grok Bot accounts each keep their own
-  history, keyed by the account id in the cache filename.
+  the file directly if the server is down. Every Grok Bot account in the app's cache is
+  listed, each with its own history keyed by the account id in the cache filename. An
+  account that was read before but whose cache file is missing is still shown, marked
+  with the time it was last read. Optional names are set in Settings and stored in
+  account-labels.json; if you do not set one, the card uses the plan name and a short
+  id. The daily and weekly charts draw each account as its own line (percentages are
+  not added together, because each account has its own weekly limit). The cache has
+  no split of that weekly share between Grok Bot and other apps on the plan.
 - **Plan usage over time** (in each tool tab's Limits section, under Show details) — a chart of the 5h/weekly/30-day window
   percentage, not just the current reading. Claude's history accumulates going forward from the
   status line; Codex's is backfilled for real from its own rollout files, which already carry a

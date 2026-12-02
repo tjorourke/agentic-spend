@@ -20,6 +20,7 @@ FAKE_EXPIRE_MS = FAKE_READ_MS + 24 * 60 * 60 * 1000
 FAKE_CENTS = 125  # $1.25
 FAKE_ACCOUNT_A = "test-account-personal"
 FAKE_ACCOUNT_B = "test-account-work"
+FAKE_ACCOUNT_C = "test-account-lab"
 FAKE_PLAN = "Pro"
 FAKE_PLAN_LABEL = "Example Bot Plan"
 
@@ -122,6 +123,36 @@ class DiscoverTests(unittest.TestCase):
             # current account is sorted first
             self.assertEqual(found[0]["accountId"], FAKE_ACCOUNT_B)
 
+    def test_reads_three_accounts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _cache_payload(percent=12.5),
+            )
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+                _cache_payload(percent=44.0, plan="Team"),
+            )
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_C}.weekly-usage.cache",
+                _cache_payload(percent=8.0, plan="Pro"),
+            )
+            _write_blob(
+                directory,
+                grokbot_usage.ACCOUNT_SLOT_KEY,
+                {"schemaVersion": 1, "value": FAKE_ACCOUNT_C},
+            )
+            found = grokbot_usage.discover(directory)
+            self.assertEqual(len(found), 3)
+            by_id = {a["accountId"]: a for a in found}
+            self.assertTrue(by_id[FAKE_ACCOUNT_C]["current"])
+            self.assertFalse(by_id[FAKE_ACCOUNT_A]["current"])
+            self.assertEqual(by_id[FAKE_ACCOUNT_B]["weeklyPct"], 44.0)
+            self.assertEqual(found[0]["accountId"], FAKE_ACCOUNT_C)
+
     def test_missing_directory_is_empty_not_an_error(self):
         self.assertEqual(grokbot_usage.discover("/no/such/grok-bot-cache-dir"), [])
 
@@ -188,6 +219,112 @@ class CollectTests(unittest.TestCase):
             # (updatedAt is the cache's readAt, identical)
             again = grokbot_usage.collect(directory=directory, store_path=store)
             self.assertEqual(len(again["accounts"][0]["history"]), 1)
+
+
+    def test_collect_returns_one_two_and_three_accounts(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _cache_payload(percent=12.5),
+            )
+            one = grokbot_usage.collect(directory=directory, store_path=store)
+            self.assertEqual(len(one["accounts"]), 1)
+            self.assertTrue(one["accounts"][0]["inCache"])
+            self.assertEqual(one["accounts"][0]["label"], "Pro (personal)")
+
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+                _cache_payload(percent=44.0, plan="Team"),
+            )
+            two = grokbot_usage.collect(directory=directory, store_path=store)
+            self.assertEqual(len(two["accounts"]), 2)
+            self.assertEqual({a["accountId"] for a in two["accounts"]}, {FAKE_ACCOUNT_A, FAKE_ACCOUNT_B})
+
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_C}.weekly-usage.cache",
+                _cache_payload(percent=8.0),
+            )
+            three = grokbot_usage.collect(directory=directory, store_path=store)
+            self.assertEqual(len(three["accounts"]), 3)
+            self.assertTrue(all(a["inCache"] for a in three["accounts"]))
+
+    def test_collect_keeps_a_stored_account_when_its_cache_file_is_gone(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            path_a = _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _cache_payload(percent=12.5),
+            )
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+                _cache_payload(percent=44.0, plan="Team"),
+            )
+            first = grokbot_usage.collect(directory=directory, store_path=store)
+            self.assertEqual(len(first["accounts"]), 2)
+            os.remove(os.path.join(
+                directory,
+                grokbot_usage.encode_slice_key(
+                    f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache"
+                ) + ".blob",
+            ))
+            again = grokbot_usage.collect(directory=directory, store_path=store)
+            by_id = {a["accountId"]: a for a in again["accounts"]}
+            self.assertEqual(set(by_id), {FAKE_ACCOUNT_A, FAKE_ACCOUNT_B})
+            self.assertTrue(by_id[FAKE_ACCOUNT_A]["inCache"])
+            self.assertFalse(by_id[FAKE_ACCOUNT_B]["inCache"])
+            self.assertEqual(by_id[FAKE_ACCOUNT_B]["weeklyPct"], 44.0)
+            self.assertIsNotNone(by_id[FAKE_ACCOUNT_B]["updatedAt"])
+            self.assertEqual(again["source"], "local-cache+store")
+
+    def test_collect_applies_user_labels_and_falls_back_to_plan_and_short_id(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _cache_payload(percent=12.5),
+            )
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+                _cache_payload(percent=44.0, plan="Team"),
+            )
+            labels = {"grok-bot:" + FAKE_ACCOUNT_A: {"label": "Desk"}}
+            report = grokbot_usage.collect(directory=directory, store_path=store, labels=labels)
+            by_id = {a["accountId"]: a for a in report["accounts"]}
+            self.assertEqual(by_id[FAKE_ACCOUNT_A]["customLabel"], "Desk")
+            self.assertEqual(by_id[FAKE_ACCOUNT_A]["label"], "Desk")
+            self.assertIsNone(by_id[FAKE_ACCOUNT_B]["customLabel"])
+            self.assertEqual(by_id[FAKE_ACCOUNT_B]["label"], "Team (work)")
+
+
+class LabelHelperTests(unittest.TestCase):
+    def test_short_id_uses_the_last_hyphen_segment_or_the_part_after_a_pipe(self):
+        self.assertEqual(grokbot_usage.short_account_id("test-account-personal"), "personal")
+        self.assertEqual(grokbot_usage.short_account_id("oauth-provider|user_TESTACCOUNT0001"), "TESTACCOUNT0")
+        self.assertEqual(grokbot_usage.short_account_id("00000000-0000-4000-8000-0000000000ab"), "000000ab")
+
+    def test_fallback_label_is_plan_and_short_id(self):
+        self.assertEqual(
+            grokbot_usage.fallback_label({"accountId": FAKE_ACCOUNT_A, "plan": "Pro"}),
+            "Pro (personal)",
+        )
+        self.assertEqual(
+            grokbot_usage.fallback_label({"accountId": FAKE_ACCOUNT_A}),
+            "personal",
+        )
+
+    def test_resolved_label_prefers_the_user_set_name(self):
+        account = {"accountId": FAKE_ACCOUNT_A, "plan": "Pro"}
+        labels = {"grok-bot:" + FAKE_ACCOUNT_A: {"label": "Desk"}}
+        self.assertEqual(grokbot_usage.resolved_label(account, labels), "Desk")
+        self.assertEqual(grokbot_usage.resolved_label(account, {}), "Pro (personal)")
 
 
 class ValidateAndParseTests(unittest.TestCase):
