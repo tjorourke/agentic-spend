@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 import data_dir
 import platform_info
 
-VERSION = "1.8.10"
+VERSION = "1.8.11"
 RELEASES_API = "https://api.github.com/repos/tjorourke/agentic-spend/releases"
 CACHE_NAME = "update-check.json"
 CACHE_TTL_SECONDS = 24 * 60 * 60
