@@ -111,6 +111,84 @@ class BuildSourcesTests(unittest.TestCase):
         self.assertEqual(sources[0]["asOf"], "2026-11-24T18:00:00")
 
 
+class ClaudePlanSourcesTests(unittest.TestCase):
+    """A Claude account with spend but no plan-limit snapshot still gets its
+    plan from the account record Claude Code keeps locally."""
+
+    TEAM = {"organizationType": "claude_team", "seatTier": "team_standard",
+            "emailAddress": "seat@example.com"}
+
+    def sources_for(self, profile, max_usage=None, uuid="acct-1"):
+        account_list = [{"accountUuid": uuid, "label": "seat@example.com", "note": None}]
+        sources = server.build_sources(account_list, max_usage or [], None, False, None, {}, {}, {})
+        payload = {"accounts": account_list, "maxUsage": max_usage or []}
+        profiles = {uuid: profile} if profile else {}
+        with mock.patch("plan_detection.scan_claude_profiles", return_value=profiles):
+            detections = server._plan_detection(payload)
+        return server.attach_claude_plans(sources, detections), detections
+
+    def test_team_seat_with_no_readings_is_detected_and_covered(self):
+        sources, detections = self.sources_for(self.TEAM)
+        self.assertEqual(sources[0]["kind"], "none")  # no readings: the dash stays
+        plan = sources[0]["claudePlan"]
+        self.assertEqual(plan["planLabel"], "Claude Team, Standard seat")
+        self.assertEqual((plan["detected"], plan["coverage"], plan["caveat"]), (True, "covered", None))
+        self.assertIn("organizationType=claude_team", plan["evidence"])
+        self.assertEqual(detections[0]["key"], "acct-1")
+
+    def test_every_seat_organisation_type_is_covered(self):
+        for profile, label in [
+            ({"organizationType": "claude_pro"}, "Claude Pro"),
+            ({"organizationType": "claude_max", "userRateLimitTier": "default_claude_max_5x"}, "Claude Max (was Max 5x)"),
+            ({"organizationType": "claude_max", "organizationRateLimitTier": "default_claude_max_20x"}, "Claude Ultra (was Max 20x)"),
+            ({"organizationType": "claude_team", "seatTier": "team_tier_1"}, "Claude Team, Premium seat"),
+        ]:
+            plan = self.sources_for(profile)[0][0]["claudePlan"]
+            self.assertEqual((plan["planLabel"], plan["coverage"], plan["detected"]), (label, "covered", True), label)
+
+    def test_team_or_max_without_a_tier_is_named_unknown_tier_but_still_a_seat(self):
+        team = self.sources_for({"organizationType": "claude_team"})[0][0]["claudePlan"]
+        self.assertEqual((team["planLabel"], team["coverage"], team["detected"]),
+                         ("Claude Team (seat type unknown)", "covered", True))
+        mx = self.sources_for({"organizationType": "claude_max"})[0][0]["claudePlan"]
+        self.assertEqual((mx["planLabel"], mx["coverage"]), ("Claude Max (tier unknown)", "covered"))
+
+    def test_enterprise_is_covered_within_the_seat_with_a_caveat(self):
+        plan = self.sources_for({"organizationType": "claude_enterprise"})[0][0]["claudePlan"]
+        self.assertEqual((plan["planLabel"], plan["coverage"], plan["detected"]), ("Claude Enterprise", "covered", True))
+        self.assertIn("API rates", plan["caveat"])
+        self.assertIn("usage credits", plan["caveat"])
+
+    def test_unrecognised_organisation_type_is_not_covered(self):
+        plan = self.sources_for({"organizationType": "something_new"})[0][0]["claudePlan"]
+        self.assertEqual((plan["coverage"], plan["detected"]), ("unknown", False))
+        self.assertIn("something_new", plan["planLabel"])
+        self.assertIn("not recognised", plan["planLabel"])
+
+    def test_no_account_record_is_not_covered(self):
+        plan = self.sources_for(None)[0][0]["claudePlan"]
+        self.assertEqual((plan["coverage"], plan["detected"], plan["planLabel"]), ("unknown", False, "unknown plan"))
+
+    def test_account_with_readings_keeps_its_snapshot_and_gains_the_plan(self):
+        mu = [{"accountUuid": "acct-1", "live": True, "fetchedAt": "2026-12-03T10:00:00"}]
+        sources, detections = self.sources_for(self.TEAM, max_usage=mu)
+        self.assertEqual(sources[0]["kind"], "official-live")
+        self.assertEqual(sources[0]["claudePlan"]["coverage"], "covered")
+        self.assertEqual([d["key"] for d in detections], ["acct-1"])  # not listed twice
+
+    def test_session_owner_placeholders_are_not_detected(self):
+        payload = {"accounts": [{"accountUuid": "unknown-session", "label": "Older"},
+                                {"accountUuid": "unknown", "label": "x"}], "maxUsage": []}
+        with mock.patch("plan_detection.scan_claude_profiles", return_value={}):
+            self.assertEqual(server._plan_detection(payload), [])
+
+    def test_unknown_session_source_gets_no_plan(self):
+        sources = [{"id": "unknown-session", "tool": "claude"}, {"id": "codex", "tool": "codex"}]
+        server.attach_claude_plans(sources, [{"key": "acct-1", "provider": "claude", "coverage": "covered"}])
+        self.assertNotIn("claudePlan", sources[0])
+        self.assertNotIn("claudePlan", sources[1])
+
+
 class TokenSourcesRangeTests(unittest.TestCase):
     def setUp(self):
         self._saved = dict(server._token_sources_cache)

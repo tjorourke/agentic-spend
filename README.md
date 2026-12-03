@@ -286,6 +286,32 @@ brew update && brew upgrade agentic-spend
   showed US dollars from a UK Mac, and neither ChatGPT's nor OpenCode's pricing pages could
   be read as a published UK pound list, so no GBP rows are shipped for those.
 
+## Version 1.8.12
+
+- **A Claude seat is found with no setup.** A Claude account with spend but no plan-limit
+  reading (Claude Code does not expose limits for every plan, Team and Enterprise seats
+  included) used to show its whole list price as "Real / unverified spend", with a dash under
+  "Nearest its limit". The plan is now read from the account's own `oauthAccount` record in
+  `~/.claude.json`, its backups and `plan-profiles.json` (non-secret fields only, no token and
+  no network call), for every Claude account with spend, not only those with a limit reading.
+- **What counts as covered.** An organisation type that is a seat subscription (`claude_pro`,
+  `claude_max`, `claude_team`) covers list-price usage, whatever the seat tier: the tier only
+  changes the price, and a tier the app cannot map is named in the plan ("Claude Team (seat type
+  unknown)"). Usage credits that Claude Code reports are still the only figure counted as real
+  extra spend; missing credit data counts as covered.
+- **Enterprise.** `claude_enterprise` is also covered within the seat, with a visible caveat,
+  because the list prices in `plan_prices.json` say self-serve Enterprise bills usage beyond the
+  seat at API rates, and that cannot be read locally. If Claude Code reports credits or extra
+  usage, that amount is shown as real spend. If your Enterprise usage is billed per token, check
+  your admin console.
+- **Unknown plans are never silently covered.** An organisation type the app does not
+  recognise, or an account with no record on this computer, stays an unverified estimate and says
+  so ("Claude plan not recognised (...)").
+- **Where you see it.** The plan name shows on the account's row in "Plans and real spend", as
+  a small label on its tab, and under "Nearest its limit", which keeps its dash but now says
+  "Plan detected: ... Claude Code is not exposing limit readings for it." The weekly report counts
+  such a seat as covered too.
+
 ## Version 1.8.9
 
 - **About.** Settings has an About section (also linked from the version in the

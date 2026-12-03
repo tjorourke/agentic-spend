@@ -144,6 +144,32 @@ def claude_plan(profile):
     return None, UNKNOWN, ev
 
 
+# Does the plan pay for list-price usage? Decided from organizationType alone:
+# an organisation type that is a seat subscription covers the usage, whatever
+# the seat tier (the tier only changes the price, and a tier we cannot map is
+# shown in the plan name, never hidden). Anything we do not recognise is NOT
+# covered: it stays an unverified estimate. Enterprise is covered within the
+# seat too, with a caveat, because plan_prices.json says self-serve Enterprise
+# bills usage beyond the seat at API rates and that cannot be read locally; the
+# usage credits Claude Code caches are the only figure counted as real spend.
+SEAT_ORG_TYPES = {"claude_pro", "claude_max", "claude_team"}
+ENTERPRISE_ORG_TYPE = "claude_enterprise"
+ENTERPRISE_CAVEAT = ("Enterprise: covered within the seat. Usage beyond the seat can be billed "
+                     "at API rates, which agentic-spend cannot read locally. Only usage credits "
+                     "reported by Claude Code are counted as real spend.")
+
+
+def claude_coverage(profile):
+    """(coverage, caveat) for one oauthAccount profile. coverage is "covered"
+    or "unknown"; nothing here ever says "not covered"."""
+    org = (profile or {}).get("organizationType")
+    if org in SEAT_ORG_TYPES:
+        return "covered", None
+    if org == ENTERPRISE_ORG_TYPE:
+        return "covered", ENTERPRISE_CAVEAT
+    return "unknown", None
+
+
 # --- Codex / ChatGPT ---------------------------------------------------------
 
 CODEX_PLANS = {
@@ -237,10 +263,24 @@ def detect_all(accounts, codex_live=None, grokbot=None, ccusage_sources=None,
     billing_currencies = billing_currencies or {}
     profiles = profiles if profiles is not None else scan_claude_profiles()
     out = []
+    seen = set()
     for uuid, label in accounts:
-        pid, plabel, ev = claude_plan(profiles.get(uuid))
-        out.append(_entry(uuid, "claude", label or (profiles.get(uuid) or {}).get("emailAddress") or uuid,
-                          pid, plabel, ev, billing_currencies.get(uuid)))
+        if not uuid or uuid in seen:
+            continue
+        seen.add(uuid)
+        profile = profiles.get(uuid)
+        pid, plabel, ev = claude_plan(profile)
+        org = (profile or {}).get("organizationType")
+        if not pid and plabel == UNKNOWN and org:
+            plabel = "Claude plan not recognised (%s)" % org
+        entry = _entry(uuid, "claude", label or (profile or {}).get("emailAddress") or uuid,
+                       pid, plabel, ev, billing_currencies.get(uuid))
+        # "detected" stays as it was: the plan is priced (planId known). A plan
+        # we can name but not price (Team without a seat tier, Max without a
+        # rate tier) is still "recognised": the organisation type is known.
+        entry["recognised"] = org in SEAT_ORG_TYPES or org == ENTERPRISE_ORG_TYPE
+        entry["coverage"], entry["caveat"] = claude_coverage(profile)
+        out.append(entry)
     present = {s.get("id") for s in (ccusage_sources or [])}
     if codex_live or "codex" in present:
         claim = codex_claim if codex_claim is not None else codex_plan_claim()
