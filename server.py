@@ -307,8 +307,12 @@ def get_model_mix(daily_rows, force=False):
 def _plan_detection(payload):
     """Plan per account/tool from local files only (see plan_detection)."""
     try:
+        # Every Claude account that has spend, not only those with a plan-limit
+        # snapshot: a seat whose limits Claude Code never exposes is still a seat.
         accounts = [(mu.get("accountUuid"), mu.get("label")) for mu in payload.get("maxUsage") or []
                     if mu.get("accountUuid")]
+        accounts += [(a.get("accountUuid"), a.get("label")) for a in payload.get("accounts") or []
+                     if a.get("accountUuid") and a.get("accountUuid") not in ("unknown", "unknown-session")]
         return plan_detection.detect_all(
             accounts,
             codex_live=payload.get("codexLive"),
@@ -318,6 +322,26 @@ def _plan_detection(payload):
         )
     except Exception:
         return []
+
+
+def attach_claude_plans(sources, detections):
+    """Put the detected plan on each Claude source as `claudePlan`, so the
+    dashboard can show the plan name and treat a seat's usage as covered
+    without anyone entering it. Local files only (plan_detection)."""
+    by_uuid = {d.get("key"): d for d in detections or [] if d.get("provider") == "claude"}
+    for s in sources or []:
+        d = by_uuid.get(s.get("id")) if s.get("tool") == "claude" else None
+        if not d:
+            continue
+        s["claudePlan"] = {
+            "planId": d.get("planId"),
+            "planLabel": d.get("planLabel"),
+            "detected": bool(d.get("recognised")),
+            "coverage": d.get("coverage") or "unknown",
+            "caveat": d.get("caveat"),
+            "evidence": d.get("evidence") or [],
+        }
+    return sources
 
 
 def _team_value(payload):
@@ -634,6 +658,7 @@ def refresh_usage(force=False):
         except Exception:
             payload["chatApps"] = []
         payload["planDetection"] = _plan_detection(payload)
+        attach_claude_plans(payload["sources"], payload["planDetection"])
         payload["planPrices"] = plan_prices.load()
         payload["pricingRegion"] = pricing_region.current()
         payload["teamValue"] = _team_value(payload)

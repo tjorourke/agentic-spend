@@ -51,6 +51,37 @@ class DashboardHelperTests(unittest.TestCase):
         self.assertEqual(out, {"none": 100, "empty": 100, "zero": 0, "used": 7.23, "capped": 5,
                                "defaultExp": 7.23, "gbp": 100, "noCurrency": 100})
 
+    def test_claude_real_spend_with_a_detected_plan(self):
+        out = run_js([
+            "out.covered = claudeRealSpend(100, null, 'covered');",
+            "out.coveredEmpty = claudeRealSpend(100, {}, 'covered');",
+            "out.unknown = claudeRealSpend(100, null, 'unknown');",
+            "out.unset = claudeRealSpend(100, null);",
+            "out.creditsStillReal = claudeRealSpend(100, {usedMinor: 723, currency: 'USD', exponent: 2}, 'covered');",
+            "out.foreignCurrency = claudeRealSpend(100, {usedMinor: 723, currency: 'GBP', exponent: 2}, 'covered');",
+        ])
+        self.assertEqual(out, {"covered": 0, "coveredEmpty": 0, "unknown": 100, "unset": 100,
+                               "creditsStillReal": 7.23, "foreignCurrency": 100})
+
+    def test_claude_source_real_team_seat_without_readings_is_covered(self):
+        out = run_js([
+            "const team = {tool: 'claude', id: 't', claudePlan: {coverage: 'covered', detected: true}};",
+            "const unknownPlan = {tool: 'claude', id: 'u', claudePlan: {coverage: 'unknown', detected: false}};",
+            "const noPlan = {tool: 'claude', id: 'n'};",
+            "const withReadings = {tool: 'claude', id: 'r', maxUsage: {usageCredits: {usedMinor: 0}}};",
+            "const overage = {tool: 'claude', id: 'o', claudePlan: {coverage: 'covered'}, maxUsage: {usageCredits: {usedMinor: 1500, currency: 'USD', exponent: 2}}};",
+            "out.team = claudeSourceReal(team, 258.57);",
+            "out.unknownPlan = claudeSourceReal(unknownPlan, 258.57);",
+            "out.noPlan = claudeSourceReal(noPlan, 258.57);",
+            "out.withReadings = claudeSourceReal(withReadings, 258.57);",
+            "out.overage = claudeSourceReal(overage, 258.57);",
+        ])
+        self.assertEqual(out["team"], 0)
+        self.assertIsNone(out["unknownPlan"])
+        self.assertIsNone(out["noPlan"])
+        self.assertEqual(out["withReadings"], 0)
+        self.assertEqual(out["overage"], 15)
+
     def test_compare_labels(self):
         out = run_js([
             "out.up = compareLabel(112, 100, compareNoun(7, null, null, 7));",

@@ -772,6 +772,7 @@
   .tool-tab:hover { color: var(--text); background: var(--neutral-bg); border-radius: 6px 6px 0 0; }
   .tool-tab[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
   .tool-tab:focus-visible, .plan-row-toggle:focus-visible, .tool-sum-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tool-tab .tab-plan { font-size: 0.72rem; font-weight: 400; color: var(--muted); }
   .status-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex-shrink: 0; display: inline-block; background: var(--neutral-border); }
   .status-dot.st-ok { background: var(--ok-text); }
   .status-dot.st-warn { background: #d97706; }
@@ -1947,13 +1948,26 @@ function seatValueCardHtml(rows, opts) {
 // covered. Some used: that amount (this billing period so far), never more
 // than the estimate. Credits in another currency are not converted, so the
 // estimate stays unverified.
-function claudeRealSpend(estimate, credits) {
+//
+// 1.8.12: a third argument says what the detected plan does about usage with
+// no credit data: 'covered' (a seat subscription, found from the account's own
+// oauthAccount record) counts it as covered, anything else keeps it
+// unverified. Credits drawn are real spend either way.
+function claudeRealSpend(estimate, credits, coverage) {
   const c = credits || {};
-  if (c.usedMinor == null) return estimate;
+  if (c.usedMinor == null) return coverage === 'covered' ? 0 : estimate;
   if (c.usedMinor === 0) return 0;
   if (String(c.currency || '').toUpperCase() !== 'USD') return estimate;
   const used = c.usedMinor / Math.pow(10, c.exponent == null ? 2 : c.exponent);
   return Math.min(estimate, used);
+}
+// Real money for one Claude source row, or null when nothing is known about
+// the account (no readings and no detected seat): the caller then treats the
+// whole estimate as unverified, as before.
+function claudeSourceReal(s, estimate) {
+  const coverage = s.claudePlan && s.claudePlan.coverage;
+  if (!s.maxUsage && coverage !== 'covered') return null;
+  return claudeRealSpend(estimate, s.maxUsage && s.maxUsage.usageCredits, coverage);
 }
 // </pure-helpers>
 
@@ -3405,24 +3419,39 @@ const SRC_ROW_WEIGHT = { 'src-bad': 0, '': 1, 'src-ok': 2 };
 // you want it.
 function sourceRow(s, estimate, modelDetail, openaiCost) {
   if (s.tool === 'claude') {
+    const cp = s.claudePlan || null;
+    if (!s.maxUsage && cp && cp.coverage === 'covered') {
+      const evid = (cp.evidence || []).join(', ');
+      const planTip = `Plan detected from this account's own record in ~/.claude.json (${evid}); usage on the seat counts as covered. ${cp.caveat || ''}`.trim();
+      return { cls: 'src-ok', html: `
+        ${srcChip('PLAN', 'manual', 'Detected automatically from the account record Claude Code keeps locally. Nothing was entered by hand.')}
+        <span class="src-label">${escHtml(s.label)} <span class="muted">(${escHtml(cp.planLabel)})</span></span>
+        <span class="src-extra"><span class="muted">${escHtml(fmt(estimate))} list price, covered by the seat. Claude Code is not exposing limit readings for this plan.${cp.caveat ? ' ' + escHtml(cp.caveat) : ''}</span></span>
+        <span class="src-amount tnum">covered</span>
+      `, title: `${planTip} ${s.note || ''}`.trim() };
+    }
     if (!s.maxUsage) {
       const canName = isUnlabelledAccount({ accountUuid: s.id, label: s.label });
+      const unknownPlan = cp && cp.planLabel && cp.planLabel !== 'unknown plan' ? `Plan: ${cp.planLabel}. Not counted as covered. ` : '';
       return { cls: '', html: `
         ${srcChip('ESTIMATE', '')}
         <span class="src-label">${escHtml(s.label)}</span>
-        <span class="src-extra">${canName ? '<span class="muted">Name this account in Settings</span>' : ''}</span>
+        <span class="src-extra">${canName ? '<span class="muted">Name this account in Settings</span>' : (unknownPlan ? `<span class="muted">${escHtml(unknownPlan.trim())}</span>` : '')}</span>
         <span class="src-amount tnum">${fmt(estimate)} list</span>
-      `, title: `${s.note || ''} ccusage USD list price shown, not verified as real or covered, and not account credits.` };
+      `, title: `${unknownPlan}${s.note || ''} ccusage USD list price shown, not verified as real or covered, and not account credits.` };
     }
     const mu = s.maxUsage;
     const c = mu.usageCredits || {};
     const hasOverage = c.usedMinor != null;
-    const cls = hasOverage ? (c.usedMinor > 0 ? 'src-bad' : 'src-ok') : '';
+    const seatCovered = !!(cp && cp.coverage === 'covered');
+    const cls = hasOverage ? (c.usedMinor > 0 ? 'src-bad' : 'src-ok') : (seatCovered ? 'src-ok' : '');
     const note = hasOverage
       ? (c.usedMinor === 0
           ? 'All usage so far is covered by the plan — this is the only figure here that reflects money actually spent beyond what’s already paid.'
           : 'Drawn from purchased usage credits after plan limits were hit — this is real extra spend.')
-      : 'No usage-credit data cached for this account yet.';
+      : (seatCovered
+          ? `Plan detected (${cp.planLabel}): usage is covered by the seat. No usage-credit data cached, so none is counted as extra spend.${cp.caveat ? ' ' + cp.caveat : ''}`
+          : 'No usage-credit data cached for this account yet.');
     const chip = mu.live ? srcChip(mu.liveLabel || liveAgeLabel(mu.fetchedAt) || 'live', 'live', 'From the status line — a real server-reported rate_limits reading.') : '';
     const sess = mu.session || {}, week = mu.week || {};
     const sw = (word, which, win) => {
@@ -3442,9 +3471,9 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
     const titleBits = [note, sess.note && `Session (5-hour): ${sess.percent != null ? sess.percent + '%' : '–'} (${sess.note})`, week.note && `Weekly (7-day): ${week.percent != null ? week.percent + '%' : '–'} (${week.note})`, 'Same numbers as claude.ai Settings → Usage.'].filter(Boolean);
     return { cls: cls + (pace && pace.warn ? ' src-pace-warn' : ''), html: `
       ${chip}
-      <span class="src-label">${escHtml(mu.label)}</span>
+      <span class="src-label">${escHtml(mu.label)}${cp && cp.detected ? ` <span class="muted">(${escHtml(cp.planLabel)})</span>` : ''}</span>
       <span class="src-extra">${extra}${allowanceSparkHtml('claude:' + s.id, mu.label)}</span>
-      <span class="src-amount tnum">${hasOverage ? fmtCredits(c.usedMinor, c.currency, c.exponent) : 'unknown'}</span>
+      <span class="src-amount tnum">${hasOverage ? fmtCredits(c.usedMinor, c.currency, c.exponent) : (seatCovered ? 'covered' : 'unknown')}</span>
       ${planInsightHtml(insight, 'src-insight')}
       ${extraLine}
     `, title: titleBits.join(' ') };
@@ -3832,10 +3861,11 @@ function renderRealCostOverview(sources, accountSessions, days, cutoff, today, p
       if (extra > 0) realTotal += extra;
       return;
     }
-    if (s.tool === 'claude' && s.maxUsage) {
+    if (s.tool === 'claude') {
       // Matches the row: the credits drawn, not the whole list-price estimate.
-      realTotal += claudeRealSpend(estimate, s.maxUsage.usageCredits);
-      return;
+      // A detected seat with no readings is covered; credits still count.
+      const real = claudeSourceReal(s, estimate);
+      if (real !== null) { realTotal += real; return; }
     }
     const covered =
       (s.tool === 'codex' && s.kind === 'official-live' && s.codexLive.ordinaryUsageAllowed !== false) ||
@@ -3988,13 +4018,16 @@ function sourceBadge(s) {
     const stale = snapshotAge(mu).stale;
     return stale ? { bg: 'var(--neutral-bg)', fg: 'var(--text)', text } : { ...b, text };
   }
+  if (s.tool === 'claude' && !mu && s.claudePlan && s.claudePlan.detected) {
+    return { bg: 'var(--ok-bg)', fg: 'var(--ok-text)', text: 'plan detected' };
+  }
   return b;
 }
 function sourcesSummaryTableHtml(sources) {
   const rows = (sources || []).map(s => {
     const b = sourceBadge(s);
     return `<tr>
-      <td>${escHtml(s.label)}${s.planNote ? `<div class="muted" style="font-size:0.75rem;">${escHtml(s.planNote)}</div>` : ''}</td>
+      <td>${escHtml(s.label)}${s.claudePlan && s.claudePlan.detected ? `<div class="muted" style="font-size:0.75rem;">${escHtml(s.claudePlan.planLabel)}</div>` : ''}${s.planNote ? `<div class="muted" style="font-size:0.75rem;">${escHtml(s.planNote)}</div>` : ''}</td>
       <td class="muted">${escHtml(s.tool)}${s.provider ? ' · ' + escHtml(s.provider) : ''}</td>
       <td><span class="pill" style="background:${b.bg}; color:${b.fg};">${b.text}</span></td>
       <td class="muted">${s.asOf ? new Date(s.asOf).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'}</td>
@@ -6294,7 +6327,8 @@ function toolTabsFrom(agents, claudeAccounts) {
   const named = (claudeAccounts || []).filter(a => a.id && a.id !== 'unknown-session');
   [...agents].sort().forEach(a => {
     if (a === 'claude' && named.length) {
-      named.forEach(acc => tabs.push({ value: 'account:' + acc.id, label: acc.label || 'Claude', tool: 'claude' }));
+      named.forEach(acc => tabs.push({ value: 'account:' + acc.id, label: acc.label || 'Claude', tool: 'claude',
+        plan: acc.claudePlan && acc.claudePlan.detected ? String(acc.claudePlan.planLabel || '').replace(/^Claude /, '') : null }));
     } else {
       tabs.push({ value: a, label: agentName(a), tool: a });
     }
@@ -6356,9 +6390,23 @@ function renderToolTabs(tabs) {
     const on = t.value === agent;
     const p = t.value === 'all' ? null : nearestPlan(planInsightsForFilter(data.planInsights, t.value));
     const dot = p ? `<span class="status-dot ${planStatus(p.pct)}" aria-hidden="true"></span>` : '';
-    return `<button type="button" class="tool-tab" role="tab" aria-selected="${on}" data-filter="${escAttr(t.value)}">${dot}${escHtml(t.label)}</button>`;
+    return `<button type="button" class="tool-tab" role="tab" aria-selected="${on}" data-filter="${escAttr(t.value)}">${dot}${escHtml(t.label)}${t.plan ? ` <span class="tab-plan">${escHtml(t.plan)}</span>` : ''}</button>`;
   }).join('');
   box.querySelectorAll('[data-filter]').forEach(b => { b.onclick = () => setAgentFilter(b.dataset.filter); });
+}
+
+// The dash under "Nearest its limit". When the view is one Claude account (or
+// the Claude tab) and its plan was detected from the account record, say that
+// the plan is known but Claude Code is not exposing limits for it.
+function noPlanReadingsNote(sources, filter) {
+  const base = 'No plan limit readings for this view yet.';
+  const f = String(filter || 'all');
+  if (f === 'all') return base;
+  const mine = (sources || []).filter(s => s.tool === 'claude' && s.claudePlan && s.claudePlan.detected
+    && (f === 'claude' || f === 'account:' + s.id));
+  if (!mine.length) return base;
+  const names = [...new Set(mine.map(s => s.claudePlan.planLabel))];
+  return `Plan detected: ${names.join(', ')}. Claude Code is not exposing limit readings for it.`;
 }
 
 function renderTodayStrip(days, today) {
@@ -6392,7 +6440,7 @@ function renderTodayStrip(days, today) {
       <div class="value tnum"><span class="status-dot ${planStatus(p.pct, warn)}" aria-hidden="true"></span>${Math.round(p.pct)}% <span class="plan-name">${escHtml(p.label)}</span></div>
       <div class="sub${warn ? ' warn' : ''}"${fc ? ` title="${escAttr(fc.title)}"` : ''}>${escHtml(subBits.join(' · '))}</div></div>`;
   } else {
-    planHtml = `<div class="today-item"><div class="label">Nearest its limit</div><div class="value">–</div><div class="sub">No plan limit readings for this view yet.</div></div>`;
+    planHtml = `<div class="today-item"><div class="label">Nearest its limit</div><div class="value">–</div><div class="sub">${escHtml(noPlanReadingsNote(data.sources, agent))}</div></div>`;
   }
   box.innerHTML = todayHtml + planHtml;
 }

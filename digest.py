@@ -117,6 +117,12 @@ def week_spend(payload, start, end, peaks):
         estimate = _source_estimate(s, payload, start, end)
         tool = s.get("tool")
         label = s.get("label") or tool
+        plan = s.get("claudePlan") or {}
+        if tool == "claude" and not s.get("maxUsage") and plan.get("coverage") == "covered":
+            # A detected seat with no limit readings: covered, nothing to peak-check.
+            covered += estimate
+            note(label, "covered", estimate)
+            continue
         on_plan = (tool == "claude" and s.get("maxUsage")) or (tool == "codex" and s.get("kind") == "official-live")
         if on_plan:
             key = "claude:" + str(s.get("id")) if tool == "claude" else "codex:primary"
