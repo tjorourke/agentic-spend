@@ -564,7 +564,11 @@ bypasses Gatekeeper.
   logins, company gateways and free tiers do not. A custom provider (a company gateway or a
   local proxy) can't be classified from local files, so Settings > OpenCode backends lets you
   choose who pays; a choice there always wins. Stored in `~/.agentic-spend/opencode-providers.json`
-  (see `opencode-providers.json.example`).
+  (see `opencode-providers.json.example`). Short model ids from OpenCode (for example `ergo`)
+  are shown as the name and backend from `opencode.jsonc`, or from the LiteLLM / models.dev
+  catalogues when that file has no name: "Amazon Ergo 1.0 · Amazon Bedrock". That label appears
+  in All models, on the OpenCode tab, on the By tool row, and on the closed Plans and real spend
+  row so it is not hidden behind Show details.
 - **Clearer names.** "Spend by account/model/day/project" are now "Usage value by ... (API
   prices)": what the usage would cost at published API prices, not what you were charged. The
   Overview cost card is "Plans and real spend", with a headline list-price figure over a bar split

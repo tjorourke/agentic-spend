@@ -115,7 +115,8 @@ class OpenCodeBackendTests(unittest.TestCase):
             with open(auth, "w") as f:
                 json.dump({"google": {"type": "api", "key": "secret"}, "anthropic": {"type": "api"}}, f)
             info = opencode_backends.build(db_path=db, auth_path=auth, config_path=os.path.join(d, "none.json"),
-                                           overrides_path=os.path.join(d, "ov.json"), litellm={"gemini/gemini-4-neon": {}})
+                                           overrides_path=os.path.join(d, "ov.json"), litellm={"gemini/gemini-4-neon": {}},
+                                           models_dev=None)
             self.assertNotIn("secret", json.dumps(info))
             self.assertEqual(info["daily"]["2026-11-24"]["claude-x"], {"anthropic": 0.25, "gw": 0.75})
             self.assertTrue(info["models"]["gemini-4-neon"]["listPrice"])
@@ -130,6 +131,62 @@ class OpenCodeBackendTests(unittest.TestCase):
             self.assertAlmostEqual(real, 13.17)       # google + anthropic share
             self.assertAlmostEqual(unknown, 4.0)      # gw (3.0) + never-seen (1.0)
             self.assertAlmostEqual(covered, 0.0)
+
+
+    def test_short_model_id_resolved_from_opencode_jsonc(self):
+        noon = int(datetime.datetime(2026, 12, 3, 12).timestamp() * 1000)
+        cfg = {
+            "provider": {
+                "amazon-bedrock": {
+                    "options": {"region": "us-east-1"},
+                    "models": {"ergo": {"id": "us.amazon.ergo-1.0", "name": "Amazon Ergo 1.0"}},
+                }
+            }
+        }
+        litellm = {"us.amazon.ergo-1.0": {"input_cost_per_token": 1.1e-6, "output_cost_per_token": 3.3e-6}}
+        with tempfile.TemporaryDirectory() as d:
+            db = self._db(d, [(noon, "amazon-bedrock", "ergo", 100)])
+            cfg_path = os.path.join(d, "opencode.json")
+            with open(cfg_path, "w") as f:
+                json.dump(cfg, f)
+            info = opencode_backends.build(db_path=db, auth_path=os.path.join(d, "none-auth.json"),
+                                           config_path=cfg_path, overrides_path=os.path.join(d, "ov.json"),
+                                           litellm=litellm, models_dev=None)
+            m = info["models"]["ergo"]
+            self.assertEqual(m["displayName"], "Amazon Ergo 1.0")
+            self.assertEqual(m["resolvedId"], "us.amazon.ergo-1.0")
+            self.assertTrue(m["listPrice"])
+            self.assertEqual(m["providers"], ["amazon-bedrock"])
+            self.assertEqual(m["label"], "Amazon Ergo 1.0 · Amazon Bedrock")
+            self.assertEqual(info["providers"]["amazon-bedrock"]["billing"], "cloud")
+
+    def test_short_model_id_falls_back_to_litellm_and_models_dev(self):
+        resolved = opencode_backends.resolve_model(
+            "ergo", ["amazon-bedrock"], config={},
+            litellm={"us.amazon.ergo-1.0": {"input_cost_per_token": 1e-6}},
+            models_dev={"us.amazon.ergo-1.0": {"id": "us.amazon.ergo-1.0", "name": "Ergo 1.0 (US)",
+                                               "cost": {"input": 1.1, "output": 3.3}}})
+        self.assertEqual(resolved["resolvedId"], "us.amazon.ergo-1.0")
+        self.assertEqual(resolved["displayName"], "Ergo 1.0 (US)")
+        self.assertTrue(resolved["listPrice"])
+        # Two regional keys: list price is known, but we do not pick a region.
+        both = opencode_backends.resolve_model(
+            "ergo", ["amazon-bedrock"], config={},
+            litellm={"us.amazon.ergo-1.0": {}, "global.amazon.ergo-1.0": {}},
+            models_dev={"us.amazon.ergo-1.0": {"name": "Ergo 1.0 (US)"},
+                        "global.amazon.ergo-1.0": {"name": "Ergo 1.0 (Global)"}})
+        self.assertIsNone(both["resolvedId"])
+        self.assertIsNone(both["displayName"])
+        self.assertTrue(both["listPrice"])
+        # Existing prefix lookup is unchanged.
+        self.assertTrue(opencode_backends._has_price("gemini-4-neon", {"gemini/gemini-4-neon": {}}, models_dev=None))
+
+    def test_catalog_keys_for_short_id(self):
+        keys = opencode_backends.catalog_keys_for(
+            "ergo", {"us.amazon.ergo-1.0": {}, "global.amazon.ergo-1.0": {}, "amazon.nova-pro-v1:0": {}})
+        self.assertEqual(keys, ["us.amazon.ergo-1.0", "global.amazon.ergo-1.0"])
+        self.assertEqual(opencode_backends.catalog_keys_for("gemini-4-neon", {"gemini/gemini-4-neon": {}}),
+                         ["gemini/gemini-4-neon"])
 
     def test_server_marks_opencode_as_detected_backends(self):
         info = {"found": True, "providers": {}, "daily": {}, "models": {}, "lastDay": "2026-11-24"}
@@ -313,6 +370,32 @@ class DashboardJsTests(unittest.TestCase):
         self.assertAlmostEqual(out["r"]["real"], 5)
         self.assertAlmostEqual(out["r"]["unknown"], 6)
         self.assertAlmostEqual(out["r"]["covered"], 0)
+
+
+    def test_opencode_model_label_and_backend_row(self):
+        if not NODE:
+            self.skipTest("node not installed")
+        out = run_js(["srcChip", "opencodeModelInfo", "opencodeModelLabel", "opencodeRangeLabels", "opencodeBackendRow"], """
+          const ob = {providers: {'amazon-bedrock': {label: 'Amazon Bedrock', billingLabel: 'cloud account billing', realSpend: true, detectedFrom: 'built-in'}},
+                      models: {ergo: {providers: ['amazon-bedrock'], displayName: 'Amazon Ergo 1.0', resolvedId: 'us.amazon.ergo-1.0', listPrice: true, label: 'Amazon Ergo 1.0 · Amazon Bedrock'}}};
+          out.label = opencodeModelLabel('ergo', ob, 'amazon-bedrock');
+          const split = {byProvider: {'amazon-bedrock': 1.06}, models: {'amazon-bedrock': {ergo: 1.06}}, real: 1.06, covered: 0, unknown: 0};
+          out.row = opencodeBackendRow({opencodeBackends: ob}, 1.06, split);
+          out.labels = opencodeRangeLabels(split, ob);
+        """)
+        self.assertEqual(out["label"], "Amazon Ergo 1.0 · Amazon Bedrock")
+        self.assertEqual(out["labels"], ["Amazon Ergo 1.0 · Amazon Bedrock"])
+        self.assertIn("Amazon Ergo 1.0 · Amazon Bedrock", out["row"]["html"])
+        self.assertRegex(out["row"]["html"], r'class="oc-range-models"[^>]*>Amazon Ergo 1\.0 · Amazon Bedrock')
+        self.assertNotRegex(out["row"]["html"], r">ergo \$")
+
+    def test_tool_summary_and_collapsed_row_include_model_label(self):
+        src = html()
+        self.assertIn("tool-sum-models", src)
+        self.assertIn("plan-row-models", src)
+        self.assertIn("opencodeRangeLabels(opencodeSplit({opencodeBackends: data.opencodeBackends}, days, cutoff, windowEnd), data.opencodeBackends)", src)
+        self.assertIn("detail.querySelector('.oc-range-models')", src)
+        self.assertIn("ocInfo.label || opencodeModelLabel(r.model, ocBackends)", src)
 
     def test_cost_split_graphic_shows_exact_figures(self):
         out = run_js(["costSplitHtml"], "out.h = costSplitHtml(878.59, 863.63, 14.96);")

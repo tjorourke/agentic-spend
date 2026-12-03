@@ -791,6 +791,7 @@
   }
   .tool-sum-row:hover { background: var(--neutral-bg); border-color: var(--accent); }
   .tool-sum-row .name { font-weight: 600; min-width: 9rem; }
+  .tool-sum-row .name .tool-sum-models { display: block; font-weight: 400; font-size: 0.78rem; color: var(--muted); }
   .tool-sum-row .pct { min-width: 4.5rem; }
   .tool-sum-row .amt { margin-left: auto; }
   .tool-sum-row .open { color: var(--accent); font-size: 0.78rem; white-space: nowrap; }
@@ -801,6 +802,7 @@
   }
   .plan-row-toggle:hover { background: rgba(127, 127, 127, 0.08); }
   .plan-row-toggle .plan-row-name { font-weight: 600; }
+  .plan-row-toggle .plan-row-models { font-weight: 400; font-size: 0.8rem; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .plan-row-toggle .plan-row-pct { font-weight: 600; min-width: 3.5rem; }
   .plan-row-toggle .plan-row-amt { margin-left: auto; }
   .plan-row-toggle .plan-row-more { color: var(--accent); font-size: 0.75rem; white-space: nowrap; }
@@ -3628,6 +3630,35 @@ async function removeProviderKeyForm() {
 // provider behind every model call; this splits ccusage's per-model OpenCode
 // cost across those backends for the selected range. Mirrors
 // opencode_backends.split_cost / real_and_covered on the server.
+// Short OpenCode ids (for example "ergo") are shown as "Amazon Ergo 1.0 ·
+// Amazon Bedrock" when opencode.jsonc or the price catalogues resolved them.
+function opencodeModelInfo(name, ob) {
+  return ((ob || {}).models || {})[name] || {};
+}
+function opencodeModelLabel(name, ob, providerId) {
+  const info = opencodeModelInfo(name, ob);
+  const display = info.displayName || name || '';
+  const pids = providerId ? [providerId] : (info.providers || []);
+  const labels = [];
+  (pids || []).forEach(p => {
+    if (!p) return;
+    const lab = (((ob || {}).providers || {})[p] || {}).label || p;
+    if (lab && !labels.includes(lab)) labels.push(lab);
+  });
+  if (labels.length === 1) return display + ' · ' + labels[0];
+  if (labels.length) return display + ' · ' + labels.join(', ');
+  return display;
+}
+function opencodeRangeLabels(split, ob) {
+  const labels = [];
+  Object.entries((split && split.models) || {}).forEach(([p, mods]) => {
+    Object.keys(mods || {}).forEach(m => {
+      const lab = opencodeModelLabel(m, ob, p || undefined);
+      if (lab && !labels.includes(lab)) labels.push(lab);
+    });
+  });
+  return labels;
+}
 function opencodeSplit(s, days, cutoff, today) {
   const ob = s.opencodeBackends || {};
   const shares = ob.daily || {};
@@ -3663,7 +3694,7 @@ function opencodeBackendRow(s, estimate, split) {
   const anyUnknown = parts.some(([p]) => !p || ((ob.providers || {})[p] || {}).realSpend == null);
   const lines = parts.map(([p, c]) => {
     const info = p ? (ob.providers || {})[p] || { label: p, billingLabel: 'billing not known', realSpend: null } : { label: 'backend not in OpenCode history', billingLabel: 'billing not known', realSpend: null };
-    const modelList = Object.entries(split.models[p] || {}).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${m} ${fmt(v)}`).join(', ');
+    const modelList = Object.entries(split.models[p] || {}).sort((a, b) => b[1] - a[1]).map(([m, v]) => `${opencodeModelLabel(m, ob, p || undefined)} ${fmt(v)}`).join(', ');
     const pill = info.realSpend === true ? 'pill-heavy' : '';
     const unknownTip = info.realSpend == null ? ' Choose who pays for this backend in Settings → OpenCode backends.' : '';
     return `<div class="oc-backend" title="${escAttr((info.detectedFrom ? 'Detected from: ' + info.detectedFrom + '.' : '') + (info.setInSettings ? ' Billing set by you in Settings.' : '') + unknownTip)}">
@@ -3671,6 +3702,7 @@ function opencodeBackendRow(s, estimate, split) {
       <span class="muted">${escHtml(modelList)}</span> <span class="tnum">${fmt(c)}</span></div>`;
   }).join('');
   const unknownCount = Object.values(ob.providers || {}).filter(pr => pr.realSpend == null).length;
+  const rangeLabels = opencodeRangeLabels(split, ob);
   const chip = anyUnknown ? srcChip('CHECK', 'manual', 'At least one backend could not be classified automatically. Pick its billing in Settings → OpenCode backends.')
     : srcChip('DETECTED', 'live', "Provider and billing read from OpenCode's own history and auth.json.");
   const real = split.real + split.unknown;
@@ -3679,6 +3711,7 @@ function opencodeBackendRow(s, estimate, split) {
     ${chip}
     <span class="src-label">OpenCode</span>
     ${unknownCount ? `<span class="needs-choice" data-count="${unknownCount}" hidden></span>` : ''}
+    ${rangeLabels.length ? `<span class="oc-range-models" hidden>${escHtml(rangeLabels.join(', '))}</span>` : ''}
     <span class="src-extra">${lines}${anyUnknown ? '<button type="button" class="text-btn" data-goto-settings>Set billing in Settings</button>' : ''}</span>
     <span class="src-amount tnum">${fmt(real)}${split.covered > 0.005 ? ` <span class="muted">+ ${fmt(split.covered)} covered</span>` : ''}</span>
   `, title: `OpenCode spend split by the backend each model call went to, USD list price for this range. Pay-as-you-go and cloud billing count as real spend; subscriptions, company keys and free tiers do not.` };
@@ -4680,7 +4713,7 @@ function opencodeBackendsSectionHtml() {
   const opts = [['', 'Detected automatically'], ['payg', 'Pay as you go (real spend)'], ['cloud', 'Cloud account billing (real spend)'],
     ['subscription', 'Covered by a subscription'], ['company', 'Paid by someone else (company)'], ['free', 'Free tier']];
   const rows = providers.sort((a, b) => (a.realSpend == null ? 0 : 1) - (b.realSpend == null ? 0 : 1) || a.label.localeCompare(b.label)).map(p => {
-    const models = Object.entries(ob.models || {}).filter(([, m]) => (m.providers || []).includes(p.provider)).map(([k]) => k);
+    const models = Object.entries(ob.models || {}).filter(([, m]) => (m.providers || []).includes(p.provider)).map(([k, m]) => m.displayName || k);
     const current = p.setInSettings ? p.billing : '';
     const detected = p.setInSettings ? '' : (p.billing === 'unknown' ? '<b style="color:var(--bad-text);">not known: please choose</b>' : escHtml(p.billingLabel));
     return `<tr>
@@ -6514,9 +6547,14 @@ function renderToolSummary(days, cutoff, windowEnd, today) {
     const p = nearestPlan(planInsightsForFilter(data.planInsights, t.value));
     const fc = p && forecastSummary(p.forecast, fmtWhenShort);
     const pct = p ? `${Math.round(p.pct)}%` : '–';
-    return `<button type="button" class="tool-sum-row" data-filter="${escAttr(t.value)}" aria-label="Open ${escAttr(t.label)} tab">
+    let modelSub = '';
+    if (t.value === 'opencode' && data && data.opencodeBackends) {
+      const labels = opencodeRangeLabels(opencodeSplit({opencodeBackends: data.opencodeBackends}, days, cutoff, windowEnd), data.opencodeBackends);
+      if (labels.length) modelSub = labels.join(', ');
+    }
+    return `<button type="button" class="tool-sum-row" data-filter="${escAttr(t.value)}" aria-label="Open ${escAttr(t.label)} tab${modelSub ? escAttr(': ' + modelSub) : ''}">
       <span class="status-dot ${p ? planStatus(p.pct, fc && fc.warn) : ''}" aria-hidden="true"></span>
-      <span class="name">${escHtml(t.label)}</span>
+      <span class="name">${escHtml(t.label)}${modelSub ? `<span class="tool-sum-models muted">${escHtml(modelSub)}</span>` : ''}</span>
       <span class="pct tnum" title="${p ? escAttr(p.label + ' plan used') : 'No plan reading'}">${pct}</span>
       <span class="muted">${fc ? escHtml(fc.text) : ''}</span>
       <span class="amt tnum" title="Today ${escAttr(fmtMetric(tr ? metricValue(tr.value) : 0))}">${fmtMetric(inRange)}</span>
@@ -6566,8 +6604,12 @@ function collapsePlanRows(box) {
     btn.className = 'plan-row-toggle';
     btn.setAttribute('aria-expanded', String(open));
     btn.setAttribute('aria-controls', detail.id);
+    const modelsEl = detail.querySelector('.oc-range-models');
+    const modelsText = modelsEl ? (modelsEl.textContent || '').trim() : '';
     btn.innerHTML = `<span class="plan-chev" aria-hidden="true">▸</span><span class="status-dot ${st}" aria-hidden="true"></span>`
-      + `<span class="plan-row-name">${escHtml(label)}</span><span class="plan-row-pct tnum">${pct != null ? Math.round(pct) + '%' : ''}</span>`
+      + `<span class="plan-row-name">${escHtml(label)}</span>`
+      + (modelsText ? `<span class="plan-row-models muted" title="${escAttr(modelsText)}">${escHtml(modelsText)}</span>` : '')
+      + `<span class="plan-row-pct tnum">${pct != null ? Math.round(pct) + '%' : ''}</span>`
       + `<span class="plan-row-amt tnum">${escHtml(amount)}</span><span class="plan-row-more">${open ? 'Hide details' : 'Show details'}</span>`;
     btn.onclick = () => {
       const now = btn.getAttribute('aria-expanded') !== 'true';
@@ -6949,10 +6991,16 @@ function update() {
     a.tokens += (mb.inputTokens || 0) + (mb.outputTokens || 0) + (mb.cacheReadTokens || 0) + (mb.cacheCreationTokens || 0);
   }));
   const modelTotal = Object.values(modelAgg).reduce((a, b) => a + b.cost, 0) || 1;
+  const ocBackends = (data && data.opencodeBackends) || {};
   let modelRows = Object.entries(modelAgg)
     .map(([model, v]) => ({ model, cost: v.cost, share: v.cost / modelTotal,
       tokens: v.input + v.output, totalTokens: v.tokens, input: v.input, output: v.output, cacheRead: v.cacheRead, cacheCreate: v.cacheCreate }))
-    .filter(r => r.model.toLowerCase().includes(modelFilter));
+    .filter(r => {
+      if (!modelFilter) return true;
+      const info = (ocBackends.models || {})[r.model] || {};
+      const hay = [r.model, info.displayName, info.resolvedId, info.label, opencodeModelLabel(r.model, ocBackends)];
+      return hay.some(s => s && String(s).toLowerCase().includes(modelFilter));
+    });
   modelRows.sort((a, b) => modelSort.dir * (a[modelSort.k] > b[modelSort.k] ? 1 : a[modelSort.k] < b[modelSort.k] ? -1 : 0));
   const grokModelPct = (showGrokBotUsage(agent) ? grokBotUsedPctSum(cutoff, windowEnd) : 0) || 0;
   const grokModelName = 'Grok Bot (model not reported)';
@@ -6972,8 +7020,10 @@ function update() {
     }
     const pct = r.share * 100;
     const selected = r.model === selectedModel ? ' selected-model' : '';
+    const ocInfo = (ocBackends.models || {})[r.model];
+    const modelLabel = ocInfo ? (ocInfo.label || opencodeModelLabel(r.model, ocBackends)) : r.model;
     const breakdown = `real (input+output): ${fmtTok(r.tokens)}  (in ${fmtTok(r.input)} / out ${fmtTok(r.output)})\ncache read: ${fmtTok(r.cacheRead)}\ncache create: ${fmtTok(r.cacheCreate)}\ntotal incl. cache: ${fmtTok(r.totalTokens)}`;
-    return `<tr class="${selected}"><td><button type="button" class="model-name model-name-cell" data-model="${escAttr(r.model)}">${escHtml(r.model)}</button></td><td class="right tnum">${fmt(r.cost)}</td>
+    return `<tr class="${selected}"><td><button type="button" class="model-name model-name-cell" data-model="${escAttr(r.model)}">${escHtml(modelLabel)}</button></td><td class="right tnum">${fmt(r.cost)}</td>
       <td class="right tnum" title="${breakdown}">${fmtTok(r.input)}</td>
       <td class="right tnum" title="${breakdown}">${fmtTok(r.output)}</td>
       <td class="right tnum" title="${breakdown}">${fmtTok(r.tokens)} <span class="muted" style="font-size:0.75em;">(${fmtTok(r.totalTokens)} incl. cache)</span></td>
