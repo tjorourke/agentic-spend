@@ -13,7 +13,10 @@ with an API key or a subscription login. This module joins the two:
 * ``classify`` turns a provider id into a name and a billing kind, using the
   auth.json credential type and the provider block in opencode.json(c).
 * ``build`` returns the payload the dashboard uses to split each ccusage
-  OpenCode model row across its backends for any date range.
+  OpenCode model row across its backends for any date range. Each model
+  also carries a display name and, where it can be resolved, the provider's
+  own model id (for example ``us.amazon.ergo-1.0`` for OpenCode's ``ergo``)
+  and whether that id has a list price.
 
 Billing kinds: ``payg`` (API key, metered: real spend at list price),
 ``cloud`` (cloud account billing such as Bedrock or Vertex: also real spend),
@@ -22,6 +25,7 @@ gateway or key: not your money), ``free`` and ``unknown``. Only ``unknown``
 needs Tom to pick one in Settings; a saved choice always wins over detection.
 """
 import datetime
+import glob
 import json
 import os
 import re
@@ -257,21 +261,213 @@ def scan_db(db_path=None, since_ms=0):
     return [(d, mo, p, t, m) for (d, mo, p), (t, m) in sorted(agg.items())]
 
 
-def _has_price(model, litellm):
-    if not litellm:
+LITELLM_PREFIXES = (
+    "", "gemini/", "vertex_ai/", "openai/", "anthropic/", "xai/", "bedrock/",
+    "openrouter/", "deepseek/", "mistral/", "groq/", "fireworks_ai/",
+)
+MODELS_DEV_GLOB = os.path.expanduser(
+    "~/.cache/ccusage/http-cache/models.dev-api.json-*.cache")
+_UNSET = object()
+
+
+def _first_json_object(raw):
+    """Parse JSON that may have an HTTP-cache etag prefix before the object."""
+    if isinstance(raw, str):
+        raw = raw.encode("utf-8")
+    start = raw.find(b"{")
+    if start < 0:
         return None
+    data = json.loads(raw[start:])
+    return data if isinstance(data, dict) and data else None
+
+
+def load_models_dev(pattern=None):
+    """models.dev catalogue from ccusage's HTTP cache, flattened to
+    ``{model id: entry}``. Missing or unreadable cache returns None."""
+    paths = sorted(glob.glob(pattern or MODELS_DEV_GLOB), key=os.path.getmtime, reverse=True)
+    for path in paths:
+        try:
+            with open(path, "rb") as f:
+                data = _first_json_object(f.read())
+        except (OSError, ValueError):
+            continue
+        if not data:
+            continue
+        flat = _flatten_models_dev(data)
+        if flat:
+            return flat
+    return None
+
+
+def _flatten_models_dev(data):
+    """Accept the models.dev API shape ({provider: {models: {id: entry}}})
+    or an already-flat {id: entry} map."""
+    if not isinstance(data, dict):
+        return {}
+    flat = {}
+    # Already flat: values look like model entries (have name/id/cost) and
+    # are not provider blocks with a models dict.
+    provider_blocks = 0
+    for key, val in data.items():
+        if not isinstance(val, dict):
+            continue
+        models = val.get("models")
+        if isinstance(models, dict):
+            provider_blocks += 1
+            for mid, entry in models.items():
+                if isinstance(entry, dict):
+                    flat[mid] = entry
+                    eid = entry.get("id")
+                    if isinstance(eid, str) and eid and eid not in flat:
+                        flat[eid] = entry
+        elif any(k in val for k in ("cost", "name", "id")) and "models" not in val:
+            flat[key] = val
+    if provider_blocks:
+        return flat
+    return flat or ({k: v for k, v in data.items() if isinstance(v, dict)} or {})
+
+
+def _config_model_blocks(config, model, provider_ids=None):
+    """Yield (provider id, models.<id> block) from opencode.jsonc."""
+    providers = (config or {}).get("provider") or {}
+    ordered, seen = [], set()
+    for pid in list(provider_ids or []) + list(providers):
+        if not pid or pid in seen:
+            continue
+        seen.add(pid)
+        block = ((providers.get(pid) or {}).get("models") or {}).get(model)
+        if isinstance(block, dict):
+            ordered.append((pid, block))
+    return ordered
+
+
+def catalog_keys_for(model, catalog):
+    """Keys in a price catalogue that refer to this OpenCode model id.
+
+    Matches the exact id, the usual LiteLLM prefixes, and dotted ids such as
+    ``us.amazon.ergo-1.0`` for OpenCode's short id ``ergo``.
+    """
+    if not model or not catalog:
+        return []
     bare = model.split("/")[-1]
-    for prefix in ("", "gemini/", "vertex_ai/", "openai/", "anthropic/", "xai/", "bedrock/",
-                   "openrouter/", "deepseek/", "mistral/", "groq/", "fireworks_ai/"):
-        if prefix + model in litellm or prefix + bare in litellm:
+    if not bare:
+        return []
+    found = []
+    for prefix in LITELLM_PREFIXES:
+        for cand in (prefix + model, prefix + bare):
+            if cand in catalog and cand not in found:
+                found.append(cand)
+    # A short id like "ergo" should also match "us.amazon.ergo-1.0": the
+    # short id sits at a dotted or slashed boundary and may be followed by
+    # a version suffix (-1.0).
+    pat = re.compile(r"(?:^|[./])" + re.escape(bare) + r"(?:[./-]|$)")
+    for key in catalog:
+        if key in found:
+            continue
+        if pat.search(key):
+            found.append(key)
+    return found
+
+
+def _has_price(model, litellm, resolved_id=None, models_dev=None):
+    """True when a list price exists for this model or its resolved id.
+    None when no catalogue was supplied, so the caller can tell 'unknown'
+    from 'looked up and missing'."""
+    if not litellm and not models_dev:
+        return None
+    candidates = [model]
+    if resolved_id and resolved_id not in candidates:
+        candidates.append(resolved_id)
+    for cand in candidates:
+        if litellm and catalog_keys_for(cand, litellm):
+            return True
+        if models_dev and catalog_keys_for(cand, models_dev):
             return True
     return False
 
 
-def build(db_path=None, auth_path=None, config_path=None, overrides_path=None, litellm=None):
+def resolve_model(model, provider_ids=None, config=None, litellm=None, models_dev=None):
+    """Map an OpenCode short model id to a display name, a provider model id
+    and a list-price flag.
+
+    Resolution order: ``opencode.jsonc`` ``models.<id>.id`` / ``.name`` for
+    the providers this model was actually seen on (then any other provider
+    that defines it), then a unique key in the LiteLLM or models.dev
+    catalogues.
+    """
+    display = None
+    resolved = None
+    for _pid, block in _config_model_blocks(config, model, provider_ids):
+        name = block.get("name")
+        if not display and isinstance(name, str) and name.strip():
+            display = name.strip()
+        mid = block.get("id")
+        if not resolved and isinstance(mid, str) and mid.strip():
+            resolved = mid.strip()
+        if display and resolved:
+            break
+    if not resolved:
+        matches = []
+        for catalog in (litellm, models_dev):
+            for key in catalog_keys_for(model, catalog):
+                if key not in matches:
+                    matches.append(key)
+        if len(matches) == 1:
+            resolved = matches[0]
+        elif model in matches:
+            resolved = model
+    if not display and models_dev:
+        entry = (models_dev.get(resolved) if resolved else None) or {}
+        if not entry and not resolved:
+            names = []
+            for key in catalog_keys_for(model, models_dev):
+                n = (models_dev.get(key) or {}).get("name")
+                if isinstance(n, str) and n.strip() and n.strip() not in names:
+                    names.append(n.strip())
+            if len(names) == 1:
+                display = names[0]
+        else:
+            name = entry.get("name") if isinstance(entry, dict) else None
+            if isinstance(name, str) and name.strip():
+                display = name.strip()
+    return {
+        "displayName": display,
+        "resolvedId": resolved,
+        "listPrice": _has_price(model, litellm, resolved_id=resolved, models_dev=models_dev),
+    }
+
+
+def model_label(model, info, providers=None, provider_id=None):
+    """'Amazon Ergo 1.0 · Amazon Bedrock' when a display name and a single
+    backend label are known; otherwise the best name we have."""
+    display = ((info or {}).get("displayName") or model or "").strip() or (model or "")
+    pids = [provider_id] if provider_id else list((info or {}).get("providers") or [])
+    labels = []
+    for p in pids:
+        if not p:
+            continue
+        lab = ((providers or {}).get(p) or {}).get("label") or p
+        if lab and lab not in labels:
+            labels.append(lab)
+    if len(labels) == 1:
+        return "%s · %s" % (display, labels[0])
+    if labels:
+        return "%s · %s" % (display, ", ".join(labels))
+    return display
+
+
+def build(db_path=None, auth_path=None, config_path=None, overrides_path=None,
+          litellm=None, models_dev=_UNSET):
     """Payload for /api/usage. ``daily[day][model][provider]`` is that
     provider's share (0-1, by tokens) of the model's OpenCode use that day, so
-    the dashboard can split ccusage's per-model cost for any range."""
+    the dashboard can split ccusage's per-model cost for any range.
+
+    Each models[id] entry has ``providers``, ``displayName``, ``resolvedId``
+    and ``listPrice``. ``models_dev`` defaults to the ccusage cache; pass
+    None or a dict in tests to avoid reading the disk.
+    """
+    if models_dev is _UNSET:
+        models_dev = load_models_dev()
     rows = scan_db(db_path)
     if not rows:
         return {"found": False, "providers": {}, "daily": {}, "models": {}}
@@ -294,9 +490,15 @@ def build(db_path=None, auth_path=None, config_path=None, overrides_path=None, l
     providers = {p: classify(p, auth_types, config, overrides) for p in provider_ids}
     models = {}
     for _, model, provider, _, _ in rows:
-        info = models.setdefault(model, {"providers": [], "listPrice": _has_price(model, litellm)})
+        info = models.setdefault(model, {"providers": []})
         if provider not in info["providers"]:
             info["providers"].append(provider)
+    for model, info in models.items():
+        resolved = resolve_model(model, info["providers"], config, litellm, models_dev)
+        info["displayName"] = resolved["displayName"]
+        info["resolvedId"] = resolved["resolvedId"]
+        info["listPrice"] = resolved["listPrice"]
+        info["label"] = model_label(model, info, providers)
     return {"found": True, "providers": providers, "daily": daily, "models": models,
             "lastDay": rows[-1][0] if rows else None}
 
