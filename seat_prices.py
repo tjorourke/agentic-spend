@@ -22,6 +22,7 @@ import os
 import re
 
 import data_dir
+import plan_history
 import plan_prices
 
 PATH = data_dir.path("seat-prices.json")
@@ -123,7 +124,8 @@ def _list_price(default_row, plan_id, table):
 
 
 def _value_entry(key, label, provider, api, sessions, month_start, today_s, billing_currency,
-                 user_price, detection, table, region_currency=None, fraction=1.0, credits=None):
+                 user_price, detection, table, region_currency=None, fraction=1.0, credits=None,
+                 segments=None, days_in_month=None):
     plan_id = (detection or {}).get("planId")
     preferred = billing_currency or region_currency
     default_row = plan_prices.default_for(plan_id, preferred, table)
@@ -159,7 +161,30 @@ def _value_entry(key, label, provider, api, sessions, month_start, today_s, bill
         entry["usdList"] = {"amount": float(usd_row["perMonth"]), "currency": "USD"}
         entry["multipleUsdList"] = round(api / (float(usd_row["perMonth"]) * fraction), 1)
     entry["currency"] = billing_currency or (seat or {}).get("currency")
+    if segments and not user_price:
+        _apply_segments(entry, segments, api, preferred, table, days_in_month)
     return entry
+
+
+def _apply_segments(entry, segments, api, preferred, table, days_in_month):
+    """The plan changed inside the period: price each stretch at its own
+    tier's list price. A price you entered is one amount for the seat, so it
+    is never split. If any stretch has no list price, or they are billed in
+    different currencies, the period stays priced at the current plan."""
+    rows = [plan_prices.default_for(s["planId"], preferred, table) for s in segments]
+    if not all(r and r.get("perMonth") for r in rows) or len({r["currency"] for r in rows}) != 1:
+        return
+    amount = sum(float(r["perMonth"]) * s["days"] for r, s in zip(rows, segments)) / days_in_month
+    entry["planSegments"] = [dict(s, amount=float(r["perMonth"]), currency=r["currency"])
+                             for r, s in zip(rows, segments)]
+    entry["seatForPeriod"] = round(amount, 2)
+    if rows[0]["currency"] == "USD" and amount:
+        entry["multiple"] = round(api / amount, 1)
+    usd = [plan_prices.default_for(s["planId"], "USD", table) for s in segments]
+    if all(r and r.get("perMonth") for r in usd):
+        usd_amount = sum(float(r["perMonth"]) * s["days"] for r, s in zip(usd, segments)) / days_in_month
+        if usd_amount:
+            entry["multipleUsdList"] = round(api / usd_amount, 1)
 
 
 def _credits_used(mu):
@@ -182,14 +207,47 @@ def period_fraction(start, end):
     return days / calendar.monthrange(start.year, start.month)[1]
 
 
+def _period_days(start, end, fraction):
+    """The days a seat is spread over: the whole calendar month when the
+    period is a month to date (the seat is a full month's price), else the
+    days of the period."""
+    import calendar
+    if fraction == 1.0 and start.day == 1:
+        n = calendar.monthrange(start.year, start.month)[1]
+        return [start + datetime.timedelta(days=i) for i in range(n)]
+    return [start + datetime.timedelta(days=i) for i in range((end - start).days + 1)]
+
+
+def plan_segments(key, days, detection, history, override, live_today, table):
+    """Consecutive stretches of `days` on the same plan, as [{"planId",
+    "planLabel", "from", "to", "days"}], or None when the plan is the same
+    throughout (or unknown for some day), so callers keep the single-plan
+    path exactly as it was."""
+    segs = []
+    for d in days:
+        at = plan_history.plan_at(key, d, detection=detection, history=history, override=override,
+                                  today=live_today, table=table)
+        if not at or not at.get("planId"):
+            return None
+        if segs and segs[-1]["planId"] == at["planId"]:
+            segs[-1]["to"] = d.isoformat()
+            segs[-1]["days"] += 1
+        else:
+            segs.append({"planId": at["planId"], "planLabel": at.get("planLabel"),
+                         "from": d.isoformat(), "to": d.isoformat(), "days": 1})
+    return segs if len(segs) > 1 else None
+
+
 def team_value(max_usage, account_sessions, prices, today=None, detections=None,
-               daily=None, table=None, region_currency=None, start=None, end=None):
+               daily=None, table=None, region_currency=None, start=None, end=None,
+               plan_history_data=None, plan_overrides=None):
     """One entry per subscription account: each Claude account with a plan
     reading, plus every other tool plan detection knows about (Codex, Grok,
     OpenCode, other ccusage sources). Month to date. Claude accounts are
     attributed per day, each session split across the days it ran; other tools use ccusage's daily
     per-agent cost (one account each)."""
     today = today or datetime.date.today()
+    explicit_period = start is not None or end is not None
     start = start or today.replace(day=1)
     end = end or today
     fraction = period_fraction(start, end)
@@ -198,6 +256,19 @@ def team_value(max_usage, account_sessions, prices, today=None, detections=None,
     currencies = billing_currencies(max_usage)
     table = table if table is not None else plan_prices.load()
     det = {d.get("key"): d for d in (detections or [])}
+    # Live detection describes today, so for a past week it must not stand in
+    # for that week's last day; use the real date then.
+    live_today = datetime.date.today() if explicit_period else today
+    period_days = _period_days(start, end, fraction)
+    import calendar
+    dim = calendar.monthrange(start.year, start.month)[1]
+
+    def segs_for(key):
+        if not plan_history_data and not (plan_overrides or {}).get(key):
+            return None
+        return plan_segments(key, period_days, det.get(key), plan_history_data, (plan_overrides or {}).get(key),
+                             live_today, table)
+
     out = []
     for mu in max_usage or []:
         uuid = (mu or {}).get("accountUuid")
@@ -215,7 +286,7 @@ def team_value(max_usage, account_sessions, prices, today=None, detections=None,
         out.append(_value_entry(uuid, mu.get("label"), "claude", api, sessions, month_start, today_s,
                                 currencies.get(uuid), (prices or {}).get(uuid), det.get(uuid), table,
                                 region_currency=region_currency, fraction=fraction,
-                                credits=_credits_used(mu)))
+                                credits=_credits_used(mu), segments=segs_for(uuid), days_in_month=dim))
     for d in detections or []:
         if d.get("provider") == "claude":
             continue
@@ -232,7 +303,8 @@ def team_value(max_usage, account_sessions, prices, today=None, detections=None,
                     days += 1
         entry = _value_entry(key, d.get("label"), d.get("provider"), api, None, month_start, today_s,
                              d.get("billingCurrency"), (prices or {}).get(key), d, table,
-                             region_currency=region_currency, fraction=fraction)
+                             region_currency=region_currency, fraction=fraction,
+                             segments=segs_for(key), days_in_month=dim)
         entry["activeDays"] = days
         out.append(entry)
     return out

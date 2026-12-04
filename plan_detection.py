@@ -45,11 +45,19 @@ STANDARD_SEATS = {"team_standard", "team_bendep_nonprofit_standard", "team_labs_
 UNKNOWN = "unknown plan"
 
 
-def _entry(key, provider, label, plan_id, plan_label, evidence, billing_currency=None):
-    return {"key": key, "provider": provider, "label": label, "planId": plan_id,
-            "planLabel": plan_label if plan_id or plan_label else UNKNOWN,
-            "detected": bool(plan_id), "evidence": evidence,
-            "billingCurrency": billing_currency}
+def _entry(key, provider, label, plan_id, plan_label, evidence, billing_currency=None,
+           period_start=None):
+    entry = {"key": key, "provider": provider, "label": label, "planId": plan_id,
+             "planLabel": plan_label if plan_id or plan_label else UNKNOWN,
+             "detected": bool(plan_id), "evidence": evidence,
+             "billingCurrency": billing_currency}
+    if period_start:
+        # Start of the current billing period (YYYY-MM-DD), for a detector
+        # whose provider data has one. plan_history uses it as the date a
+        # changed tier took effect. No detector sets it yet: none of the
+        # local files read here carries a renewal date.
+        entry["periodStart"] = period_start
+    return entry
 
 
 # --- Claude ------------------------------------------------------------------

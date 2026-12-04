@@ -9,6 +9,7 @@ import opencode_backends
 import datetime
 
 import insights
+import plan_history
 
 
 def last_complete_week(today):
@@ -51,7 +52,10 @@ def _add_split(into, more):
 def _grok_plan_known(payload):
     plans = payload.get("plans") or {}
     grok = plans.get("grok") or {}
-    if grok.get("plan") or grok.get("coveredByPlan"):
+    if grok.get("plan") or grok.get("coveredByPlan") or plan_history.has_manual_plan(grok):
+        return True
+    det = {d.get("key"): d for d in payload.get("planDetection") or []}
+    if plan_history.plan_known("grok", det.get("grok"), payload.get("planHistory")):
         return True
     for a in (payload.get("grokBot") or {}).get("accounts") or []:
         if a.get("plan") or a.get("planLabel"):
@@ -331,7 +335,8 @@ def seat_value_week(payload, start, end):
             payload.get("maxUsage"), payload.get("accountSessions"), payload.get("seatPrices") or {},
             detections=payload.get("planDetection"), daily=payload.get("daily"),
             table=payload.get("planPrices"), region_currency=(payload.get("pricingRegion") or {}).get("currency"),
-            today=end, start=start, end=end)
+            today=end, start=start, end=end,
+            plan_history_data=payload.get("planHistory"), plan_overrides=payload.get("plans"))
     except Exception:
         return []
     return [r for r in rows if r.get("seat") and (r.get("apiEquivalentUsd") or 0) > 0]

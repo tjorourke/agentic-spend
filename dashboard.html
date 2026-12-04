@@ -3401,7 +3401,11 @@ function srcMiniBar(pct) { return `<span class="src-minibar"><span style="width:
 function grokPlanKnown() {
   const plans = (data && data.plans) || {};
   const grok = plans.grok;
-  if (grok && (grok.plan || grok.coveredByPlan)) return true;
+  if (grok && (grok.plan || grok.coveredByPlan || (Array.isArray(grok.history) && grok.history.length))) return true;
+  // Detected and recorded plans count too: nothing has to be entered by hand.
+  if (((data && data.planDetection) || []).some(d => d.key === 'grok' && d.planId)) return true;
+  const recorded = ((data && data.planHistory) || {}).keys || {};
+  if ((recorded.grok || []).length) return true;
   const accounts = ((data && data.grokBot) || {}).accounts || [];
   if (accounts.some(a => a.plan || a.planLabel)) return true;
   const sources = (data && data.sources) || [];
@@ -3540,7 +3544,10 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
 
   if (s.tool === 'grok' && s.kind === 'unofficial-live') {
     const gb = s.grokBilling, onDemand = gb.onDemandUsedUsd ?? 0;
-    const mismatch = s.manualPlan && gb.plan && s.manualPlan.toLowerCase() !== gb.plan.toLowerCase();
+    // The server decides (see plan_history.override_mismatch): a manual entry only
+    // mismatches once its own date has passed. Older payloads fall back to a plain compare.
+    const mismatch = s.planMismatch !== undefined ? !!s.planMismatch
+      : (s.manualPlan && gb.plan && s.manualPlan.toLowerCase() !== gb.plan.toLowerCase());
     const mismatchHtml = mismatch ? `<span class="pill" style="background:var(--heavy-pill-bg); color:var(--heavy-pill-text); white-space:nowrap;"
         title="Your manual plan note says &quot;${escAttr(s.manualPlan)}&quot;, but this live reading from grok's own CLI (whichever account it's logged into) says &quot;${escAttr(gb.plan)}&quot;. Likely a different account than the one you checked in the browser — check which account \`grok\` is logged into.">
         plan mismatch</span>` : '';
