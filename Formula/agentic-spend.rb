@@ -158,7 +158,7 @@ class AgenticSpend < Formula
   test do
     modules = %w[server account_usage provider_usage statusline_setup data_dir token_sources grok_usage
                  grokbot_usage source_detection insights notify digest login_item ccusage_bin
-                 ccusage_sources seat_prices pacing model_mix plan_prices plan_detection pricing_region
+                 ccusage_sources seat_prices pacing model_mix plan_prices plan_detection plan_history pricing_region
                  opencode_backends desktop_sources allowance_history usage_archive platform_info
                  claude_dirs statusline_multi session_days app_version]
     system "python3", "-c",
