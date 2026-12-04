@@ -260,6 +260,20 @@ brew update && brew upgrade agentic-spend
     claim in `~/.codex/auth.json`. Only that claim is read.
   - Grok: the plan in the Grok Bot app's local usage cache.
   - OpenCode: the credential type for each provider in its `auth.json`.
+- **A plan that changes mid-month is priced day by day, with nothing to enter.** Every time
+  plans are detected, the detected tier for each account or tool is recorded in
+  `plan-history.json` in the data directory. A new dated entry is written only when the tier
+  changes. The first run is a seed dated that day: no earlier date is invented, and days before
+  the first entry are priced at the earliest known tier, as before. The change date is the start
+  of the billing period when a provider's data gives one (none of the local files read today
+  does, so for now it is the first day the new tier was seen). The seat value splits the month at
+  each change date and prices each stretch at its own tier's list price; a seat price you entered
+  is one amount and is never split. Live detection decides today.
+- **`plans.json` is an optional override and nothing depends on it.** The older single value
+  still works. A dated form lets you correct history or announce a change you know is coming:
+  `{"grok": {"history": [{"plan": "Ultra", "from": "2026-11-01"}, {"plan": "Super", "from": "2026-12-20"}]}}`.
+  The latest entry that has started by a given day wins, a manual entry winning a tie. The
+  "plan mismatch" tag appears only once an entry's date has passed and detection still differs.
   - Anything else ccusage reads shows "unknown plan". The app never guesses a plan.
 - **List prices.** `plan_prices.json` ships list prices from each provider's official
   pricing or help page. Each row stores the source URL, currency, billing (monthly or annual)

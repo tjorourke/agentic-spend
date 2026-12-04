@@ -29,6 +29,7 @@ import subprocess
 import ccusage_bin
 import claude_dirs
 import data_dir
+import plan_history
 
 CLAUDE_PROJECTS = os.path.expanduser("~/.claude/projects")
 CLAUDE_CONFIG = os.path.expanduser("~/.claude.json")
@@ -94,11 +95,22 @@ def load_plans():
 
     Shape per entry: {"plan": str, "coveredByPlan": bool, "note": str, "asOf": "YYYY-MM-DD"}
     A top-level "_readme" key, if present, is informational only and ignored.
+
+    An entry is an optional override: nothing needs it, because the plan and
+    when it changed are recorded automatically (plan_history). It may instead
+    carry a dated list, {"history": [{"plan": "Ultra", "from": "YYYY-MM-DD"},
+    {"plan": "Super", "from": "YYYY-MM-DD"}]}, with a future "from" for a
+    change you know is coming. Readers that only know the single-value form
+    get "plan" filled in from the entry in force today.
     """
     if os.path.exists(PLANS_PATH):
         with open(PLANS_PATH) as f:
             raw = json.load(f)
-        return {k: v for k, v in raw.items() if not k.startswith("_")}
+        out = {k: v for k, v in raw.items() if not k.startswith("_")}
+        for k, v in out.items():
+            if isinstance(v, dict) and isinstance(v.get("history"), list) and not v.get("plan"):
+                out[k] = dict(v, plan=plan_history.manual_plan_name(v))
+        return out
     return {}
 
 

@@ -41,6 +41,7 @@ import desktop_sources
 import model_mix
 import seat_prices
 import plan_detection
+import plan_history
 import plan_prices
 import platform_info
 import pricing_region
@@ -344,12 +345,33 @@ def attach_claude_plans(sources, detections):
     return sources
 
 
+def attach_plan_mismatch(sources, plans, detections, history, today=None):
+    """Flag a manual plan entry that detection disagrees with, once the
+    entry's own date has passed (see plan_history.override_mismatch). Sets
+    `planMismatch` on the source, only when there is one."""
+    by_key = {d.get("key"): d for d in detections or []}
+    for s in sources or []:
+        key = s.get("id")
+        override = (plans or {}).get(key) if s.get("manualPlan") else None
+        if not override:
+            continue
+        try:
+            mm = plan_history.override_mismatch(key, override, by_key.get(key), history, today=today)
+        except Exception:
+            mm = None
+        if mm:
+            s["planMismatch"] = mm
+    return sources
+
+
 def _team_value(payload):
     try:
         region = ((payload.get("pricingRegion") or {}).get("currency"))
         return seat_prices.team_value(payload.get("maxUsage"), payload.get("accountSessions"),
                                       seat_prices.load(), detections=payload.get("planDetection"),
-                                      daily=payload.get("daily"), region_currency=region)
+                                      daily=payload.get("daily"), region_currency=region,
+                                      plan_history_data=payload.get("planHistory"),
+                                      plan_overrides=payload.get("plans"))
     except Exception:
         return []
 
@@ -658,7 +680,10 @@ def refresh_usage(force=False):
         except Exception:
             payload["chatApps"] = []
         payload["planDetection"] = _plan_detection(payload)
+        payload["planHistory"] = plan_history.record_and_save(payload["planDetection"])
         attach_claude_plans(payload["sources"], payload["planDetection"])
+        attach_plan_mismatch(payload["sources"], payload.get("plans"), payload["planDetection"],
+                             payload["planHistory"])
         payload["planPrices"] = plan_prices.load()
         payload["pricingRegion"] = pricing_region.current()
         payload["teamValue"] = _team_value(payload)
