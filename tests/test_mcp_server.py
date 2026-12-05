@@ -103,26 +103,41 @@ class ProtocolTests(unittest.TestCase):
         work = next(a for a in dm["accounts"] if a["id"] == "u-work")
         self.assertEqual(work["payer"], "company")
 
-    def test_payer_comes_from_plan_data_with_no_payers_file(self):
+    def _payer_tools(self, p, settings):
+        return mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: settings, today=T,
+                                                     tz=datetime.timezone.utc, allowance=lambda s_, e: []))
+
+    def _by_payer(self, s, period="last_month"):
+        return rpc(s, "tools/call", {"name": "spend_by_payer", "arguments": {"period": period}})["result"]["structuredContent"]
+
+    def test_payer_rules_and_basis(self):
         import copy
         p = copy.deepcopy(payload_with_backends())
         p["planDetection"] = [
             {"key": "u-work", "planId": "claude/team-premium", "evidence": ["organizationType=claude_team"]},
             {"key": "u-home", "planId": "claude/max", "evidence": ["organizationType=claude_max"]}]
-        s = mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: {}, today=T,
-                                                  tz=datetime.timezone.utc, allowance=lambda s_, e: []))
-        out = rpc(s, "tools/call", {"name": "spend_by_payer", "arguments": {"period": "last_month"}})["result"]["structuredContent"]
+        p["opencodeBackends"]["providers"]["bedrock"]["billing"] = "cloud"  # per-token API billing
+        # nothing set: plan data decides the seats, pay-as-you-go stays unlabelled
+        out = self._by_payer(self._payer_tools(p, {}))
         by = {r["payer"]: r for r in out["rows"]}
         self.assertEqual(by["company"]["cost"], 29.0)
         self.assertEqual([a["account"] for a in by["company"]["accounts"]], ["u-work"])
-        self.assertEqual(out["basis"]["u-home"]["payer"], "me")
-        self.assertEqual(out["basis"]["u-work"], {"payer": "company", "from": "organizationType=claude_team"})
-        # payers.json overrides the plan data
-        s2 = mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: {"u-work": "me"}, today=T,
-                                                   tz=datetime.timezone.utc, allowance=lambda s_, e: []))
-        out2 = rpc(s2, "tools/call", {"name": "spend_by_payer", "arguments": {"period": "last_month"}})["result"]["structuredContent"]
-        self.assertNotIn("company", {r["payer"] for r in out2["rows"]})
-        self.assertEqual(out2["basis"]["u-work"]["from"], "payers.json")
+        self.assertEqual(out["basis"]["u-work"]["rule"], "plan: organizationType=claude_team")
+        self.assertEqual(out["basis"]["opencode:bedrock"], {"label": "OpenCode: Amazon Bedrock", "payer": "unlabelled",
+                                                           "rule": "none (unlabelled)"})
+        # a pay-as-you-go default: company; an account's own setting wins over it
+        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "company"}))
+        self.assertEqual(out["basis"]["opencode:bedrock"]["payer"], "company")
+        self.assertEqual(out["basis"]["opencode:bedrock"]["rule"], "pay-as-you-go default")
+        self.assertEqual(out["basis"]["u-work"]["rule"], "plan: organizationType=claude_team")  # seats unaffected
+        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "company", "accounts": {"opencode:bedrock": "me", "u-work": "me"}}))
+        self.assertEqual(out["basis"]["opencode:bedrock"], {"label": "OpenCode: Amazon Bedrock", "payer": "me",
+                                                           "rule": "setting: opencode:bedrock"})
+        self.assertEqual(out["basis"]["u-work"]["rule"], "setting: u-work")
+        self.assertNotIn("company", {r["payer"] for r in out["rows"]})
+        # the legacy flat form still reads as account settings
+        out = self._by_payer(self._payer_tools(p, {"u-work": "me"}))
+        self.assertEqual(out["basis"]["u-work"]["rule"], "setting: u-work")
 
     def test_server_down_is_a_tool_error(self):
         s = mcp_server.McpServer(mcp_server.Tools(source=mcp_server.UsageSource("http://127.0.0.1:9").get, today=T))

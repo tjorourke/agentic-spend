@@ -3291,10 +3291,42 @@ function labelFormHtml(accountUuid, currentLabel, unnamed) {
   </form>`;
 }
 
+// Who pays: a me / company / auto choice on each account row (this table and
+// the OpenCode backends table), plus one default for pay-as-you-go usage.
+// Saved in payers.json through POST /api/settings, section "payers".
+// Precedence: the account's own setting, the pay-as-you-go default, plan
+// detection ("auto"), then unlabelled. The server works out what "auto" gives.
+function payerSettings() { return (appSettings && appSettings.payers) || null; }
+function payerSelectHtml(key, label) {
+  const ps = payerSettings();
+  if (!ps) return '<span class="muted">Loading…</span>';
+  const cur = (ps.accounts || {})[key] || '';
+  const r = (ps.resolved || {})[key];
+  let hint = '';
+  if (cur) hint = 'Set by you';
+  else if (r && r.payer !== 'unlabelled') hint = 'Auto: ' + r.payer + (r.rule ? ' (' + r.rule + ')' : '');
+  else hint = 'Auto: not decided' + (r && r.payAsYouGo ? ' (pay as you go; set the default above)' : '');
+  const opts = [['', 'Auto'], ['me', 'Me'], ['company', 'Company']];
+  return `<select class="settings-field" data-payer-key="${escAttr(key)}" data-saved="${escAttr(cur)}" aria-label="Who pays for ${escAttr(label || key)}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>
+    <div class="muted" style="font-size:0.75rem;">${escHtml(hint)}</div>`;
+}
+function payAsYouGoDefaultHtml() {
+  const ps = payerSettings();
+  if (!ps) return '';
+  const cur = ps.payAsYouGo || '';
+  const opts = [['', 'Unlabelled'], ['me', 'Me'], ['company', 'Company']];
+  return `<div style="margin:0 0 0.6rem; display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+    <label for="payAsYouGoDefault">Pay-as-you-go and API-key usage is paid by</label>
+    <select id="payAsYouGoDefault" class="settings-field" data-payg-default data-saved="${escAttr(cur)}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>
+    <span class="muted" title="Usage billed per token to an API key, such as an OpenCode backend set to pay as you go or cloud billing. A choice on an account row wins over this; a plan-based account (a Claude Team or Max seat) is not affected.">(?)</span>
+  </div>`;
+}
+
 function accountNamesSectionHtml() {
   const rows = nameableAccounts();
-  const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names</div>
-    <div class="muted" style="margin-bottom:0.5rem;">Names are saved on this machine only, in account-labels.json. Rename any account here and the new name shows on every page.</div>`;
+  const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names and who pays</div>
+    <div class="muted" style="margin-bottom:0.5rem;">Names and who pays are saved on this machine only, in account-labels.json and payers.json. Rename any account here and the new name shows on every page. Who pays (me or company) splits spend into cost to you and cost to the company, for example through agentic-spend mcp. Auto reads the account's plan, so a Team seat is the company's and a Pro or Max subscription is yours; the default below covers pay-as-you-go usage.</div>
+    ${payAsYouGoDefaultHtml()}`;
   if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>';
   const body = rows.map(a => {
     const unnamed = isUnlabelledAccount(a);
@@ -3303,10 +3335,11 @@ function accountNamesSectionHtml() {
     return `<tr>
       <td><div>${escHtml(shown)}</div>${kind}<div class="muted tnum">${escHtml(a.accountUuid)}</div></td>
       <td>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}</td>
+      <td>${payerSelectHtml(a.accountUuid, shown)}</td>
     </tr>`;
   }).join('');
   return intro + `<table class="settings-label-table" style="margin-bottom:0.9rem;">
-    <thead><tr><th>Account</th><th>Name</th></tr></thead>
+    <thead><tr><th>Account</th><th>Name</th><th>Who pays</th></tr></thead>
     <tbody>${body}</tbody>
   </table>`;
 }
@@ -4654,11 +4687,14 @@ async function loadAppSettings(force) {
 }
 async function loadAppSettingsNow() {
   try {
-    const [n, l] = await Promise.all([
+    const [n, l, pay] = await Promise.all([
       fetch('/api/notifications', { cache: 'no-store' }).then(r => r.json()),
       fetch('/api/login-item', { cache: 'no-store' }).then(r => r.json()),
+      fetch('/api/payers', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
     ]);
-    appSettings = { notifications: n, login: l };
+    const hadPayers = !!(appSettings && appSettings.payers);
+    appSettings = { notifications: n, login: l, payers: (pay && pay.ok) ? pay : null };
+    if (!hadPayers && appSettings.payers && tab === 'settings' && !settingsDirty) setTimeout(renderSettingsPage, 0);
   } catch (e) {
     appSettingsMsg = 'Could not read app settings: ' + (e.message || e);
   }
@@ -4761,13 +4797,14 @@ function opencodeBackendsSectionHtml() {
       <td class="muted" title="${escAttr(models.join(', '))}">${escHtml(models.slice(0, 3).join(', '))}${models.length > 3 ? ` +${models.length - 3}` : ''}</td>
       <td>${detected}<div class="muted" style="font-size:0.75rem;">${escHtml(p.detectedFrom || '')}</div></td>
       <td><select class="settings-field" data-oc-provider="${escAttr(p.provider)}">${opts.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select></td>
+      <td>${payerSelectHtml('opencode:' + p.provider, p.label)}</td>
     </tr>`;
   }).join('');
   return `
     <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">
       OpenCode backends <span class="muted" title="OpenCode sends each prompt to a backend. The backend is read from OpenCode's own history; billing comes from how you signed in (auth.json) or the provider's own billing model. Override it here if it is wrong, for example a Gemini key on the free tier.">(?)</span>
     </div>
-    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
+    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 let settingsDirty = false;
@@ -4804,6 +4841,15 @@ function collectSettingsForm() {
   const oc = {};
   document.querySelectorAll('#settingsBody [data-oc-provider]').forEach(sel => { oc[sel.dataset.ocProvider] = sel.value; });
   if (Object.keys(oc).length) body.opencodeProviders = oc;
+  const payerChanges = {};
+  const acct = {};
+  document.querySelectorAll('#settingsBody [data-payer-key]').forEach(sel => {
+    if (sel.value !== (sel.dataset.saved || '')) acct[sel.dataset.payerKey] = sel.value || 'auto';
+  });
+  if (Object.keys(acct).length) payerChanges.accounts = acct;
+  const paygSel = document.querySelector('#settingsBody [data-payg-default]');
+  if (paygSel && paygSel.value !== (paygSel.dataset.saved || '')) payerChanges.payAsYouGo = paygSel.value || 'unlabelled';
+  if (Object.keys(payerChanges).length) body.payers = payerChanges;
   const agentSel = document.getElementById('planAgentSelect');
   if (agentSel && planFormDirty) {
     body.plan = {
@@ -4851,6 +4897,7 @@ async function saveSettingsForm() {
     if (appSettings) {
       if (r.notifications) appSettings.notifications.settings = r.notifications;
       if (r.login) appSettings.login = r.login;
+      if (r.payers) appSettings.payers = r.payers;
     }
     const keyEl = document.getElementById('providerApiKey');
     if (keyEl) keyEl.value = '';

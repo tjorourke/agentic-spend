@@ -47,7 +47,7 @@ CAVEATS = [
     "tokens = input + output, cache excluded",
     "account: per signed-in account for Claude Code, per backend for OpenCode, one per tool otherwise",
     "project is recorded only by Claude Code",
-    "payer is read from each account's plan (Team/Enterprise seat = company, Pro/Max = me; Grok Bot team seat flag; OpenCode company-paid backends); payers.json can override; anything undecided is unlabelled",
+    "payer follows the Settings rule: the account's own setting, then the pay-as-you-go default (API-key usage), then plan data (Team/Enterprise seat = company, Pro/Max = me), else unlabelled; payerRule says which",
 ]
 
 
@@ -217,11 +217,12 @@ def build_facts(payload, start, end, tz=None, allowance=None, payer_map=None):
     facts = []
 
     def add(day, tool, account, label, provider, project, model, cost, tok, status, aliases=()):
+        payer, rule = payer_map.explain([account, tool] + list(aliases))
         facts.append({
             "day": day, "week": _iso_week(day), "month": day[:7],
             "tool": tool, "account": account, "accountLabel": label, "provider": provider or "unknown",
             "project": project, "model": model or "unknown",
-            "payer": payers_mod.resolve(payer_map, [account, tool] + list(aliases)),
+            "payer": payer, "payerRule": rule,
             "status": status, "cost": cost, **tok,
         })
 
@@ -471,7 +472,8 @@ def seats(payload, start, end, today=None, payer_map=None):
                                      "currency": r.get("currency"), "seatForPeriod": None,
                                      "seatSource": (r.get("seat") or {}).get("source"),
                                      "apiEquivalentUsd": 0.0, "months": [],
-                                     "payer": payers_mod.resolve(payer_map, [key] + (["grok-cli"] if key == "grok" else []))})
+                                     "payer": payer_map.resolve([key] + (["grok-cli"] if key == "grok" else [])),
+                                     "payerRule": payer_map.source([key] + (["grok-cli"] if key == "grok" else []))})
             e["apiEquivalentUsd"] = round(e["apiEquivalentUsd"] + (r.get("apiEquivalentUsd") or 0.0), 2)
             if r.get("seatForPeriod") is not None:
                 e["seatForPeriod"] = round((e["seatForPeriod"] or 0.0) + r["seatForPeriod"], 2)

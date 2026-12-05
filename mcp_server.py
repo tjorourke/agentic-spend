@@ -267,12 +267,20 @@ class Tools:
             r["accounts"] = by.get(r["payer"], [])
             r["seatFees"] = out["seats"]["byPayer"].get(r["payer"], {})
         out["howToRead"] = ("Cost to a payer = their real spend (usage outside any plan, at list prices) "
-                            "plus their seat fees. Covered usage is already paid for by a seat. Who pays is read "
-                            "from each account's plan (Team/Enterprise seat = company, Pro/Max = me); "
-                            "see `basis`. payers.json can override; anything undecided is unlabelled.")
+                            "plus their seat fees. Covered usage is already paid for by a seat. Who pays follows the "
+                            "Settings rule: the account's own setting, then the pay-as-you-go default (API-key usage), "
+                            "then plan data (Team/Enterprise seat = company, Pro/Max = me), else unlabelled. "
+                            "`basis` shows which rule decided each account. Past usage under one OpenCode provider id "
+                            "cannot be split between two keys; give the second key its own named provider in the "
+                            "opencode config.")
         rules = payers_mod.rules(self.payer_map(), payload)
-        out["basis"] = {k: {"payer": rules.resolve([k]), "from": rules.source([k])}
-                        for k in sorted(set(rules.explicit) | set(rules.derived))}
+        s0, e0 = query.resolve_range(period, start, end, today=self.today(), payload=payload)
+        basis = {}
+        for f in query.build_facts(payload, s0, e0, tz=self.tz, allowance=[], payer_map=rules):
+            basis.setdefault(f["account"], {"label": f["accountLabel"], "payer": f["payer"], "rule": f["payerRule"] or "none (unlabelled)"})
+        for r in out["seats"]["rows"]:
+            basis.setdefault(r["key"], {"label": r["label"], "payer": r["payer"], "rule": r["payerRule"] or "none (unlabelled)"})
+        out["basis"] = basis
         out["meta"] = self._meta(payload)
         return out
 
@@ -320,7 +328,7 @@ class Tools:
             "presets": list(query.PRESETS), "groupBy": list(query.DIMENSIONS), "metrics": list(query.METRICS),
             "tools": lst("tool"), "providers": lst("provider"), "accounts": lst("account", 100),
             "models": lst("model", 40), "projects": lst("project", 40), "projectCount": len(seen["project"]),
-            "payers": {"override": self.payer_map(), "derived": rules.derived, "values": list(payers_mod.VALUES) + [payers_mod.UNLABELLED]},
+            "payers": {"settings": self.payer_map(), "auto": rules.derived, "payAsYouGoKeys": sorted(rules.payg), "values": list(payers_mod.VALUES) + [payers_mod.UNLABELLED]},
             "notes": list(query.CAVEATS), "meta": self._meta(payload),
         }
 

@@ -354,22 +354,40 @@ The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a
 
 ### Who pays
 
-Nothing to label. `spend_by_payer`, and `query` grouped or filtered by `payer`, split the spend
-between **me** and the **company** from what Agentic Spend already knows about each account's plan:
+Set it in **Settings > Account names and who pays**, the one place you name your accounts. Each
+account row (Claude accounts, Grok Bot accounts) and each OpenCode backend row has a **Me /
+Company / Auto** choice, and there is one **pay-as-you-go default** (me, company or unlabelled) for
+usage billed per token to an API key. `spend_by_payer`, and `query` grouped or filtered by `payer`,
+use it to split spend into cost to you and cost to the company: real spend plus seat fees.
 
-- Claude: a Team or Enterprise seat is the company's, a Pro or Max subscription is yours (from the
-  account's `organizationType`, the same field that detects the plan).
-- Codex: ChatGPT Free, Go and Plus are yours, Enterprise and Edu the company's.
-- Grok: the company's when Grok Bot reports a team seat, yours when every Grok Bot account is an
-  individual plan.
-- OpenCode: a backend you marked "paid by someone else (company key or gateway)" in Settings >
-  OpenCode backends is the company's. Other backend kinds do not say who owns the key.
+Each account is decided by the first rule that applies:
 
-Account names are free text and are never read. Anything the data does not decide is shown as
-**unlabelled**, never guessed. `spend_by_payer` lists the basis for every account it labelled.
+1. **The account's own setting** (Me or Company).
+2. **The pay-as-you-go default**, for an OpenCode backend billed per token (pay as you go or
+   cloud account billing). Subscription seats are not affected.
+3. **Plan data** (what Auto means): a Claude Team or Enterprise seat is the company's, a Pro or
+   Max subscription is yours (from the account's `organizationType`); Codex Free, Go and Plus are
+   yours, Enterprise and Edu the company's; Grok follows Grok Bot's team-seat flag; an OpenCode
+   backend you set to "paid by someone else" is the company's.
+4. **Unlabelled.** Nothing is guessed. Account names are free text and are never read.
 
-To override, create `payers.json` in the data directory by hand (see `payers.json.example`); it wins
-over the derived value, and the most specific key wins (account, then tool). The app never writes it.
+`spend_by_payer` returns a `basis` for every account, naming the rule that decided it
+(`setting: <id>`, `pay-as-you-go default`, `plan: <evidence>`, or none). Settings show the same
+text under each Auto choice.
+
+**Two keys for the same provider.** OpenCode records which provider a request went to, not which
+key it used, so two keys under one provider id (for example two OpenAI keys, one yours and one
+your employer's) cannot be told apart. To separate them, give the second key its own named
+provider entry in the opencode config, for example `openai-work` alongside `openai`
+(`"openai-work": {"npm": "@ai-sdk/openai", "options": {"apiKey": "{env:WORK_OPENAI_API_KEY}"}, ...}`),
+and use that entry in the other terminal. Its usage then appears as its own backend, **OpenCode:
+openai-work**, with its own Who pays choice. Usage already recorded under a single provider id
+before you do this cannot be split afterwards, and project folders play no part: the same project
+can be worked on with either key.
+
+The choices are saved in `payers.json` in the data directory (see `payers.json.example`), written
+only by Settings through `POST /api/settings` (section `payers`); `GET /api/payers` reads them with
+the resolved result and rule for each account. The MCP tools only read the file.
 
 ## Version 1.8.12
 

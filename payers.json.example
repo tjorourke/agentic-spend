@@ -1,6 +1,9 @@
 {
-  "_readme": "Optional override, edited by hand. Who pays is normally read from each account's plan (Team/Enterprise seat = company, Pro/Max = me). Use this file only to override that for each account or tool: \"me\" or \"company\". Anything not listed shows as unlabelled. Keys are ids this app already uses: a Claude account id (as in account-labels.json), a tool name (codex, grok-cli, opencode, ...), grok-bot or grok-bot:<accountId>, or opencode:<provider id> for one OpenCode backend. The most specific key wins (account, then tool). Lives in the data directory; the app never writes it. Do not put a real account id into this example.",
-  "00000000-0000-4000-8000-000000000000": "company",
-  "codex": "me",
-  "opencode:my-company-gateway": "company"
+  "_readme": "Written by Settings (Account names and who pays); you can also edit it by hand. payAsYouGo is who pays for usage billed per token to an API key (an OpenCode backend set to pay as you go or cloud billing): me or company, left out when undecided. accounts maps an id to me or company; an account with no entry is Auto and follows plan data (a Claude Team or Enterprise seat is the company's, Pro or Max is yours). Ids: a Claude account id, a tool name (codex, grok-cli, opencode), grok-bot:<accountId>, or opencode:<provider id>. Order: the account's own entry, then payAsYouGo, then plan data, else unlabelled. OpenCode records the provider id, not the key, so two keys for one provider need two provider entries in the opencode config (for example openai and openai-work). Do not put a real account id into this example.",
+  "payAsYouGo": "company",
+  "accounts": {
+    "00000000-0000-4000-8000-000000000000": "company",
+    "codex": "me",
+    "opencode:openai-work": "company"
+  }
 }

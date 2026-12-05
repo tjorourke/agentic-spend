@@ -32,6 +32,7 @@ import grokbot_usage
 import insights
 import login_item
 import notify
+import payers
 import provider_usage
 import source_detection
 import statusline_multi as statusline_setup  # statusline_setup, for every Claude config directory
@@ -1115,7 +1116,7 @@ def apply_settings(body, cached=None):
     if not isinstance(body, dict):
         raise ValueError("JSON object required")
     known = {"labels", "pricingRegion", "seatPrices", "plan", "opencodeProviders",
-             "notifications", "login", "openaiKey"}
+             "notifications", "login", "openaiKey", "payers"}
     extra = set(body) - known
     if extra:
         raise ValueError("unknown settings: " + ", ".join(sorted(extra)))
@@ -1196,6 +1197,10 @@ def apply_settings(body, cached=None):
     if "notifications" in body:
         notif = check("Notifications", lambda: notify.validate_settings(body["notifications"], notify.load_settings()))
 
+    payer_changes = None
+    if "payers" in body:
+        payer_changes = check("Who pays", lambda: payers.validate_body(body["payers"]))
+
     login = None
     if "login" in body:
         if not isinstance(body["login"], bool):
@@ -1251,6 +1256,12 @@ def apply_settings(body, cached=None):
         if openai_key:
             provider_usage.save_provider_key("openai", openai_key)
             saved.append("OpenAI key")
+        if payer_changes:
+            current = payers.load()
+            updated = payers.merged(current, payer_changes)
+            if updated != current:
+                payers.save(updated)
+                saved.append("who pays")
         _cache["ts"] = 0.0  # next /api/usage rebuilds from what was just written
         if isinstance(cached, dict) and cached:
             cached["pricingRegion"] = pricing_region.current()
@@ -1278,7 +1289,26 @@ def apply_settings(body, cached=None):
 
     return {"ok": True, "saved": saved, "warnings": warnings,
             "notifications": notify.load_settings(), "login": login_status,
-            "opencodeProviders": opencode_backends.load_overrides()}
+            "opencodeProviders": opencode_backends.load_overrides(), "payers": payers_payload()}
+
+
+def payers_payload():
+    """The saved who-pays settings plus, for every account the usage data
+    has, who pays now and which rule decided (setting, pay-as-you-go default,
+    plan data). Read-only; saved through POST /api/settings, section "payers"."""
+    saved = payers.load()
+    usage = _cache.get("data") or {}
+    rules = payers.rules(saved, usage)
+    keys = set(rules.derived) | set(rules.payg) | set(saved["accounts"])
+    keys |= {a.get("accountUuid") for a in usage.get("accounts") or [] if a.get("accountUuid")}
+    keys |= {"grok-bot:%s" % a["accountId"] for a in (usage.get("grokBot") or {}).get("accounts") or [] if a.get("accountId")}
+    keys |= {"opencode:%s" % p for p in ((usage.get("opencodeBackends") or {}).get("providers") or {})}
+    resolved = {}
+    for k in sorted(keys):
+        payer, rule = rules.explain([k])
+        resolved[k] = {"payer": payer, "rule": rule, "payAsYouGo": k in rules.payg}
+    return {"ok": True, "payAsYouGo": saved["payAsYouGo"], "accounts": saved["accounts"],
+            "resolved": resolved, "values": list(payers.VALUES)}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -1326,6 +1356,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(app_version.check(script_path=_SERVER_PATH))
         elif path == "/api/labels":
             self._handle_labels_get()
+        elif path == "/api/payers":
+            self._handle_payers_get()
         elif path in ("/", "/index.html"):
             with open(HTML_PATH, "rb") as f:
                 body = f.read()
@@ -1524,6 +1556,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"ok": True, "labels": account_usage.load_labels()})
         except Exception as e:
             self._send_json({"ok": False, "error": str(e)}, code=400)
+
+    def _handle_payers_get(self):
+        """Who pays, per account or tool (payers.json). Read-only; saved
+        through POST /api/settings, section "payers"."""
+        if not self._client_is_local():
+            self._send_json({"ok": False, "error": "This endpoint only accepts requests from this machine."}, code=403)
+            return
+        self._send_json(payers_payload())
 
     def _handle_labels_post(self):
         if not self._client_is_local():
