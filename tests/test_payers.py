@@ -10,11 +10,8 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir))
 os.environ.setdefault("AGENTIC_SPEND_DATA_DIR", tempfile.mkdtemp(prefix="agentic-spend-test-"))
 
-import account_usage  # noqa: E402
 import data_dir  # noqa: E402
-import notify  # noqa: E402
 import payers  # noqa: E402
-import server  # noqa: E402
 
 
 class PayerTests(unittest.TestCase):
@@ -36,15 +33,6 @@ class PayerTests(unittest.TestCase):
             json.dump({"_readme": "x", "a": "me", "b": "boss", "c d": "me", "e": "company"}, f)
         self.assertEqual(payers.load(), {"a": "me", "e": "company"})
 
-    def test_validate_and_merge(self):
-        ch = payers.validate_body({"u1": "me", "opencode:gw": "company", "codex": "", "x": "unlabelled", "y": None})
-        self.assertEqual(ch, {"u1": "me", "opencode:gw": "company", "codex": None, "x": None, "y": None})
-        self.assertEqual(payers.merged({"codex": "me", "z": "company"}, ch),
-                         {"u1": "me", "opencode:gw": "company", "z": "company"})
-        for bad in ({"u1": "boss"}, {"../x": "me"}, {"": "me"}, ["u1"], {"a b": "me"}):
-            with self.assertRaises(ValueError, msg=bad):
-                payers.validate_body(bad)
-
     def test_resolve_most_specific_first(self):
         pm = {"u1": "company", "claude": "me", "grok": "me"}
         self.assertEqual(payers.resolve(pm, ["u1", "claude"]), "company")
@@ -60,44 +48,62 @@ class PayerTests(unittest.TestCase):
         self.assertTrue(all(v in payers.VALUES for v in loaded.values()))
 
 
-class SettingsPayerTests(unittest.TestCase):
-    def setUp(self):
-        self.d = tempfile.mkdtemp()
-        p = lambda n: os.path.join(self.d, n)
-        self.patches = [
-            mock.patch.object(data_dir, "DATA_DIR", self.d),
-            mock.patch.object(account_usage, "LABELS_PATH", p("account-labels.json")),
-            mock.patch.object(account_usage, "PLANS_PATH", p("plans.json")),
-            mock.patch.object(notify, "SETTINGS_PATH", p("notifications.json")),
-        ]
-        for x in self.patches:
-            x.start()
+PAYLOAD = {
+    "planDetection": [
+        {"key": "u-work", "planId": "claude/team-premium", "evidence": ["organizationType=claude_team", "seatTier=x"]},
+        {"key": "u-home", "planId": "claude/ultra", "evidence": ["organizationType=claude_max"]},
+        {"key": "u-teamodd", "planId": None, "evidence": ["organizationType=claude_team"]},
+        {"key": "u-api", "planId": None, "evidence": ["organizationType=something_new"]},
+        {"key": "codex", "planId": "chatgpt/free", "evidence": ["Codex rate-limit reply: free"]},
+        {"key": "grok", "planId": "xai/ultra", "evidence": ["Grok Bot usage cache: plan Ultra"]},
+        {"key": "opencode", "planId": None, "evidence": ["auth.json credential types: anthropic=api"]},
+    ],
+    "grokBot": {"accounts": [{"accountId": "g1", "isTeamSeat": False, "customLabel": "Work Grok?"}]},
+    "opencodeBackends": {"providers": {"gw": {"billing": "company"}, "anthropic": {"billing": "payg"}}},
+}
 
-    def tearDown(self):
-        for x in self.patches:
-            x.stop()
-        shutil.rmtree(self.d)
 
-    def test_payers_section_saves(self):
-        r = server.apply_settings({"payers": {"u-work": "company", "codex": "me"}}, cached={})
-        self.assertTrue(r["ok"], r)
-        self.assertIn("who pays", r["saved"])
-        self.assertEqual(r["payers"], {"codex": "me", "u-work": "company"})
-        r = server.apply_settings({"payers": {"codex": ""}}, cached={})
-        self.assertEqual(payers.load(), {"u-work": "company"})
-        r = server.apply_settings({"payers": {"u-work": "company"}}, cached={})
-        self.assertNotIn("who pays", r["saved"])  # nothing changed, nothing written
+class DeriveTests(unittest.TestCase):
+    def test_from_plan_data_never_from_names(self):
+        d, why = payers.derive(PAYLOAD)
+        self.assertEqual(d["u-work"], "company")
+        self.assertEqual(d["u-teamodd"], "company")  # seat tier unknown, org type still says team
+        self.assertEqual(d["u-home"], "me")
+        self.assertNotIn("u-api", d)  # unknown plan type: undecided, not guessed
+        self.assertEqual(d["codex"], "me")
+        self.assertEqual(d["grok-bot:g1"], "me")
+        self.assertEqual(d["grok"], "me")
+        self.assertEqual(d["opencode:gw"], "company")
+        self.assertNotIn("opencode:anthropic", d)
+        self.assertNotIn("opencode", d)
+        self.assertIn("claude_team", why["u-work"])
 
-    def test_bad_payer_writes_nothing(self):
-        r = server.apply_settings({"labels": {"aaa-1": "New"}, "payers": {"u": "boss"}}, cached={})
-        self.assertFalse(r["ok"])
-        self.assertIn("Who pays", r["error"])
-        self.assertFalse(os.path.exists(payers.path()))
-        self.assertFalse(os.path.exists(os.path.join(self.d, "account-labels.json")))
+    def test_names_are_ignored(self):
+        p = json.loads(json.dumps(PAYLOAD))
+        p["planDetection"].append({"key": "u-x", "label": "Work Claude", "planId": None, "evidence": []})
+        d, _ = payers.derive(p)
+        self.assertNotIn("u-x", d)
 
-    def test_payers_does_not_touch_plans(self):
-        server.apply_settings({"payers": {"grok": "me"}}, cached={})
-        self.assertFalse(os.path.exists(os.path.join(self.d, "plans.json")))
+    def test_mixed_grok_accounts_leave_tool_undecided(self):
+        p = json.loads(json.dumps(PAYLOAD))
+        p["grokBot"]["accounts"].append({"accountId": "g2", "isTeamSeat": True})
+        d, _ = payers.derive(p)
+        self.assertEqual(d["grok-bot:g2"], "company")
+        self.assertNotIn("grok", d)
+
+    def test_override_wins_and_most_specific_first(self):
+        r = payers.rules({"u-home": "company", "opencode": "me"}, PAYLOAD)
+        self.assertEqual(r.resolve(["u-home", "claude"]), "company")
+        self.assertEqual(r.source(["u-home"]), "payers.json")
+        self.assertEqual(r.resolve(["u-work"]), "company")
+        self.assertEqual(r.source(["u-work"]), "organizationType=claude_team")
+        self.assertEqual(r.resolve(["opencode:gw", "opencode"]), "me")  # explicit tool-level beats derived
+        self.assertEqual(r.resolve(["u-api", "claude"]), "unlabelled")
+        self.assertIsNone(r.source(["u-api"]))
+
+    def test_empty_payload(self):
+        self.assertEqual(payers.derive({}), ({}, {}))
+        self.assertEqual(payers.rules({}, None).resolve(["x"]), "unlabelled")
 
 
 if __name__ == "__main__":

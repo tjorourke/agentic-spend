@@ -4654,14 +4654,11 @@ async function loadAppSettings(force) {
 }
 async function loadAppSettingsNow() {
   try {
-    const [n, l, pay] = await Promise.all([
+    const [n, l] = await Promise.all([
       fetch('/api/notifications', { cache: 'no-store' }).then(r => r.json()),
       fetch('/api/login-item', { cache: 'no-store' }).then(r => r.json()),
-      fetch('/api/payers', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
     ]);
-    const hadPayers = !!(appSettings && appSettings.payers);
-    appSettings = { notifications: n, login: l, payers: (pay && pay.ok) ? (pay.payers || {}) : null };
-    if (!hadPayers && appSettings.payers && tab === 'settings' && !settingsDirty) setTimeout(renderSettingsPage, 0);
+    appSettings = { notifications: n, login: l };
   } catch (e) {
     appSettingsMsg = 'Could not read app settings: ' + (e.message || e);
   }
@@ -4773,41 +4770,6 @@ function opencodeBackendsSectionHtml() {
     <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-// Who pays (payers.json): one row per account, tool and OpenCode backend the
-// data has, keyed by the same ids the server uses. Unset means unlabelled.
-function payerRows() {
-  const rows = [];
-  const seen = new Set();
-  const push = (key, label, kind) => { if (!key || seen.has(key)) return; seen.add(key); rows.push({ key, label, kind }); };
-  ((data && data.sources) || []).forEach(s => {
-    if (s.kind === 'none' && s.grokBot) return;
-    const kind = s.tool === 'claude' ? 'Claude Code account' : s.grokBot ? 'Grok Bot' : s.kind === 'backends' ? 'OpenCode (any backend without its own choice)' : 'Tool';
-    push(s.id, s.label || s.id, kind);
-  });
-  const ob = (data && data.opencodeBackends) || {};
-  Object.values(ob.providers || {}).forEach(p => push('opencode:' + p.provider, 'OpenCode: ' + (p.label || p.provider), 'OpenCode backend'));
-  return rows;
-}
-function payerSectionHtml() {
-  const rows = payerRows();
-  if (!rows.length) return '';
-  const saved = (appSettings && appSettings.payers) || null;
-  const head = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">
-      Who pays <span class="muted" title="Optional. Marks each account, tool or OpenCode backend as paid by you or by your company, so spend can be split into cost to you and cost to the company (for example through agentic-spend mcp). Anything left unlabelled stays unlabelled; nothing is assumed.">(?)</span>
-    </div>
-    <div class="muted" style="margin-bottom:0.5rem;">Saved on this machine only, in payers.json. An account's choice wins over its tool's.</div>`;
-  if (!saved) return head + '<div class="muted" style="margin-bottom:0.9rem;">Loading…</div>';
-  const opts = [['', 'Unlabelled'], ['me', 'Me'], ['company', 'Company']];
-  const body = rows.map(r => {
-    const cur = saved[r.key] || '';
-    return `<tr>
-      <td><div>${escHtml(r.label)}</div><div class="muted">${escHtml(r.kind)}</div><div class="muted tnum">${escHtml(r.key)}</div></td>
-      <td><select class="settings-field" data-payer-key="${escAttr(r.key)}" data-saved="${escAttr(cur)}" aria-label="Who pays for ${escAttr(r.label)}">${opts.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select></td>
-    </tr>`;
-  }).join('');
-  return head + `<table class="settings-label-table" style="margin-bottom:0.9rem;"><thead><tr><th>Account or tool</th><th>Who pays</th></tr></thead><tbody>${body}</tbody></table>`;
-}
-
 let settingsDirty = false;
 let settingsSaveMsg = '';
 function setSettingsDirty(dirty) {
@@ -4842,11 +4804,6 @@ function collectSettingsForm() {
   const oc = {};
   document.querySelectorAll('#settingsBody [data-oc-provider]').forEach(sel => { oc[sel.dataset.ocProvider] = sel.value; });
   if (Object.keys(oc).length) body.opencodeProviders = oc;
-  const payerChanges = {};
-  document.querySelectorAll('#settingsBody [data-payer-key]').forEach(sel => {
-    if (sel.value !== (sel.dataset.saved || '')) payerChanges[sel.dataset.payerKey] = sel.value || null;
-  });
-  if (Object.keys(payerChanges).length) body.payers = payerChanges;
   const agentSel = document.getElementById('planAgentSelect');
   if (agentSel && planFormDirty) {
     body.plan = {
@@ -4894,7 +4851,6 @@ async function saveSettingsForm() {
     if (appSettings) {
       if (r.notifications) appSettings.notifications.settings = r.notifications;
       if (r.login) appSettings.login = r.login;
-      if (r.payers) appSettings.payers = r.payers;
     }
     const keyEl = document.getElementById('providerApiKey');
     if (keyEl) keyEl.value = '';
@@ -5013,8 +4969,6 @@ function renderSettingsPage() {
       ${seatPriceSectionHtml()}
 
       ${opencodeBackendsSectionHtml()}
-
-      ${payerSectionHtml()}
 
       ${themeSectionHtml()}
 

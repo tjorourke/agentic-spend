@@ -154,7 +154,7 @@ TOOLS = [
      "annotations": _RO},
     {"name": "dimensions",
      "title": "What can be asked",
-     "description": "The tools, accounts, providers, models, projects and payer settings in the data, the date span, presets and caveats.",
+     "description": "The tools, accounts, providers, models, projects and payer labels in the data, the date span, presets and caveats.",
      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
      "annotations": _RO},
 ]
@@ -267,8 +267,12 @@ class Tools:
             r["accounts"] = by.get(r["payer"], [])
             r["seatFees"] = out["seats"]["byPayer"].get(r["payer"], {})
         out["howToRead"] = ("Cost to a payer = their real spend (usage outside any plan, at list prices) "
-                            "plus their seat fees. Covered usage is already paid for by a seat. Set who pays "
-                            "in Settings > Who pays; anything unset is unlabelled.")
+                            "plus their seat fees. Covered usage is already paid for by a seat. Who pays is read "
+                            "from each account's plan (Team/Enterprise seat = company, Pro/Max = me); "
+                            "see `basis`. payers.json can override; anything undecided is unlabelled.")
+        rules = payers_mod.rules(self.payer_map(), payload)
+        out["basis"] = {k: {"payer": rules.resolve([k]), "from": rules.source([k])}
+                        for k in sorted(set(rules.explicit) | set(rules.derived))}
         out["meta"] = self._meta(payload)
         return out
 
@@ -291,7 +295,8 @@ class Tools:
         today = self.today()
         first = query.earliest_day(payload)
         s = query._date(first, "start") if first else today
-        facts = query.build_facts(payload, s, today, tz=self.tz, allowance=[], payer_map=self.payer_map())
+        rules = payers_mod.rules(self.payer_map(), payload)
+        facts = query.build_facts(payload, s, today, tz=self.tz, allowance=[], payer_map=rules)
         seen = {k: {} for k in ("tool", "provider", "account", "project", "model")}
         for f in facts:
             for k in seen:
@@ -307,7 +312,7 @@ class Tools:
                 row = {"id": v, "costAllTime": round(e["cost"], 2)}
                 if k == "account":
                     row["label"], row["tool"] = e["label"], e["tool"]
-                    row["payer"] = payers_mod.resolve(self.payer_map(), [v, e["tool"]] + (["grok"] if e["tool"] == "grok-cli" else []))
+                    row["payer"] = rules.resolve([v, e["tool"]] + (["grok"] if e["tool"] == "grok-cli" else []))
                 out.append(row)
             return out
         return {
@@ -315,7 +320,7 @@ class Tools:
             "presets": list(query.PRESETS), "groupBy": list(query.DIMENSIONS), "metrics": list(query.METRICS),
             "tools": lst("tool"), "providers": lst("provider"), "accounts": lst("account", 100),
             "models": lst("model", 40), "projects": lst("project", 40), "projectCount": len(seen["project"]),
-            "payers": {"configured": self.payer_map(), "values": list(payers_mod.VALUES) + [payers_mod.UNLABELLED]},
+            "payers": {"override": self.payer_map(), "derived": rules.derived, "values": list(payers_mod.VALUES) + [payers_mod.UNLABELLED]},
             "notes": list(query.CAVEATS), "meta": self._meta(payload),
         }
 

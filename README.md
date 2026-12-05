@@ -354,12 +354,22 @@ The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a
 
 ### Who pays
 
-Settings > **Who pays** marks each Claude account, tool, Grok Bot account and OpenCode backend as
-paid by **me** or by the **company**. Anything you leave alone stays **unlabelled**; nothing is
-assumed. An account's choice wins over its tool's. Saved in `payers.json` in the data directory
-(see `payers.json.example`) through `POST /api/settings` (section `payers`); `GET /api/payers`
-reads it. `spend_by_payer` and `query` grouped by `payer` use it to split cost to you and cost to
-the company: real spend plus seat fees.
+Nothing to label. `spend_by_payer`, and `query` grouped or filtered by `payer`, split the spend
+between **me** and the **company** from what Agentic Spend already knows about each account's plan:
+
+- Claude: a Team or Enterprise seat is the company's, a Pro or Max subscription is yours (from the
+  account's `organizationType`, the same field that detects the plan).
+- Codex: ChatGPT Free, Go and Plus are yours, Enterprise and Edu the company's.
+- Grok: the company's when Grok Bot reports a team seat, yours when every Grok Bot account is an
+  individual plan.
+- OpenCode: a backend you marked "paid by someone else (company key or gateway)" in Settings >
+  OpenCode backends is the company's. Other backend kinds do not say who owns the key.
+
+Account names are free text and are never read. Anything the data does not decide is shown as
+**unlabelled**, never guessed. `spend_by_payer` lists the basis for every account it labelled.
+
+To override, create `payers.json` in the data directory by hand (see `payers.json.example`); it wins
+over the derived value, and the most specific key wins (account, then tool). The app never writes it.
 
 ## Version 1.8.12
 

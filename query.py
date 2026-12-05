@@ -47,7 +47,7 @@ CAVEATS = [
     "tokens = input + output, cache excluded",
     "account: per signed-in account for Claude Code, per backend for OpenCode, one per tool otherwise",
     "project is recorded only by Claude Code",
-    "payer comes from payers.json (Settings > Who pays); anything unset is unlabelled",
+    "payer is read from each account's plan (Team/Enterprise seat = company, Pro/Max = me; Grok Bot team seat flag; OpenCode company-paid backends); payers.json can override; anything undecided is unlabelled",
 ]
 
 
@@ -204,7 +204,7 @@ def build_facts(payload, start, end, tz=None, allowance=None, payer_map=None):
     """Flat rows for every day in [start, end]: one per day, tool, account,
     project and model, with cost, the four token kinds, payer and status."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo
-    payer_map = payer_map or {}
+    payer_map = payers_mod.rules(payer_map, payload)
     lo, hi = start.isoformat(), end.isoformat()
     sources = payload.get("sources") or []
     by_id = {s.get("id"): s for s in sources}
@@ -391,6 +391,7 @@ def run_query(payload, period=None, start=None, end=None, group_by=None, filters
               include_seats=False, today=None, tz=None, allowance=None, payer_map=None):
     group_by = list(group_by or [])
     _validate(group_by, filters, sort)
+    payer_map = payers_mod.rules(payer_map, payload)
     s, e = resolve_range(period, start, end, today=today, payload=payload)
     facts = build_facts(payload, s, e, tz=tz, allowance=allowance, payer_map=payer_map)
     totals, groups, labels = aggregate(facts, group_by, filters)
@@ -452,7 +453,7 @@ def seats(payload, start, end, today=None, payer_map=None):
     (a month to date counts as the whole month's seat, as on the dashboard).
     Amounts stay in each seat's own currency; nothing is converted."""
     today = today or datetime.date.today()
-    payer_map = payer_map or {}
+    payer_map = payers_mod.rules(payer_map, payload)
     per = {}
     for m0, m1 in month_segments(start, min(end, today)):
         try:

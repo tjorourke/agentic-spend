@@ -103,6 +103,27 @@ class ProtocolTests(unittest.TestCase):
         work = next(a for a in dm["accounts"] if a["id"] == "u-work")
         self.assertEqual(work["payer"], "company")
 
+    def test_payer_comes_from_plan_data_with_no_payers_file(self):
+        import copy
+        p = copy.deepcopy(payload_with_backends())
+        p["planDetection"] = [
+            {"key": "u-work", "planId": "claude/team-premium", "evidence": ["organizationType=claude_team"]},
+            {"key": "u-home", "planId": "claude/max", "evidence": ["organizationType=claude_max"]}]
+        s = mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: {}, today=T,
+                                                  tz=datetime.timezone.utc, allowance=lambda s_, e: []))
+        out = rpc(s, "tools/call", {"name": "spend_by_payer", "arguments": {"period": "last_month"}})["result"]["structuredContent"]
+        by = {r["payer"]: r for r in out["rows"]}
+        self.assertEqual(by["company"]["cost"], 29.0)
+        self.assertEqual([a["account"] for a in by["company"]["accounts"]], ["u-work"])
+        self.assertEqual(out["basis"]["u-home"]["payer"], "me")
+        self.assertEqual(out["basis"]["u-work"], {"payer": "company", "from": "organizationType=claude_team"})
+        # payers.json overrides the plan data
+        s2 = mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: {"u-work": "me"}, today=T,
+                                                   tz=datetime.timezone.utc, allowance=lambda s_, e: []))
+        out2 = rpc(s2, "tools/call", {"name": "spend_by_payer", "arguments": {"period": "last_month"}})["result"]["structuredContent"]
+        self.assertNotIn("company", {r["payer"] for r in out2["rows"]})
+        self.assertEqual(out2["basis"]["u-work"]["from"], "payers.json")
+
     def test_server_down_is_a_tool_error(self):
         s = mcp_server.McpServer(mcp_server.Tools(source=mcp_server.UsageSource("http://127.0.0.1:9").get, today=T))
         r = rpc(s, "tools/call", {"name": "summary", "arguments": {}})["result"]
