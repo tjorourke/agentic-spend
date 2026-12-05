@@ -63,7 +63,7 @@ class InstalledTests(unittest.TestCase):
 
     def test_clone_is_not_upgradeable(self):
         info = app_version.installed(script_path=CLONE, which=brew_present)
-        self.assertEqual(info["version"], "1.8.13")
+        self.assertEqual(info["version"], "1.8.14")
         self.assertEqual(info["source"], "clone")
         self.assertFalse(info["upgradeable"])
         self.assertIn("isn't from Homebrew", info["upgradeDisabledReason"])
