@@ -224,13 +224,33 @@
   .report-empty-row { padding: 0.6rem 1.1rem; font-size: 0.85rem; }
   .report-notes summary { cursor: pointer; }
   .report-notes summary::marker { color: var(--muted); }
-  .settings-nav { position: sticky; top: 56px; z-index: 6; display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; padding: 0.55rem 0.9rem; margin-bottom: 0.8rem;
-    background: var(--card); border: 1px solid var(--border); border-radius: 8px; font-size: 0.8rem; }
-  .settings-nav:empty { display: none; }
-  .settings-nav a { color: var(--accent); text-decoration: none; white-space: nowrap; }
-  .settings-nav a:hover { text-decoration: underline; }
-  .settings-anchor { scroll-margin-top: 120px; }
-  .settings-save-bar { box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.06); }
+  .settings-section { margin-bottom: 0.8rem; padding: 0; }
+  .settings-section > summary { cursor: pointer; padding: 0.85rem 1.2rem; font-size: 1.02rem; font-weight: 700; list-style: none; display: flex; align-items: baseline; gap: 0.6rem; }
+  .settings-section > summary::-webkit-details-marker { display: none; }
+  .settings-section > summary::before { content: '›'; display: inline-block; width: 0.8rem; color: var(--muted); transition: transform 0.12s; }
+  .settings-section[open] > summary::before { transform: rotate(90deg); }
+  .settings-section > summary .muted { font-weight: 400; font-size: 0.82rem; }
+  .settings-section > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+  .settings-section-body { padding: 0 1.2rem 1.1rem; }
+  .settings-section-body > :first-child { margin-top: 0; }
+  .settings-section-body > div.muted:first-child { border-top: 0 !important; padding-top: 0 !important; }
+  .settings-sub { margin: 0.4rem 0 0.9rem; }
+  .settings-sub > summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; }
+  .acct-row { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: flex-start; padding: 0.8rem 0; border-top: 1px solid var(--border); }
+  .acct-row .acct-id { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+  .acct-row .acct-name { flex: 1 1 14rem; }
+  .acct-row .acct-pay { flex: 1 1 18rem; }
+  .acct-row .acct-label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
+  .acct-row .acct-q { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }
+  .acct-row .acct-name input { width: 100%; max-width: 20rem; box-sizing: border-box; }
+  .payer-cell.unset { border: 2px solid var(--accent); border-radius: 8px; padding: 0.45rem 0.6rem; background: var(--neutral-bg); }
+  .payer-cell .payer-note.unset-note { color: var(--text); font-weight: 600; }
+  .save-flag { font-size: 0.78rem; margin-left: 0.5rem; color: var(--ok-text); }
+  .save-flag.error { color: var(--bad-text); font-weight: 600; }
+  .payer-nudge { margin: 0 0 0.8rem; padding: 0.55rem 0.9rem; font-size: 0.88rem; border: 2px solid var(--accent); border-radius: 8px; background: var(--neutral-bg); }
+  .payer-nudge[hidden] { display: none; }
+  #settingsSaveState { position: sticky; top: 56px; z-index: 6; margin: 0 0 0.8rem; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 8px; background: var(--card); font-size: 0.82rem; }
+  #settingsSaveState.error { color: var(--bad-text); font-weight: 600; }
   .plan-row-flag { padding: 0 0.7rem 0.45rem 2rem; font-size: 0.8rem; }
   .h2-unit { font-size: 0.74rem; font-weight: 400; color: var(--muted); margin-left: 0.35rem; }
   /* one look for every real action button: filled purple primary, outlined secondary */
@@ -447,8 +467,6 @@
   .payer-toggle button:last-child { border-right: 0; }
   .payer-toggle button.active { background: var(--accent); color: #fff; }
   .payer-cell .payer-note { font-size: 0.75rem; margin-top: 0.2rem; }
-  .settings-advanced { margin-top: 0.9rem; border-top: 1px solid var(--border); padding-top: 0.7rem; }
-  .settings-advanced > summary { cursor: pointer; font-weight: 600; }
   .wizard-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.45); overflow-y: auto; padding: 2rem 1rem; }
   .wizard-overlay[hidden] { display: none; }
   .wizard-panel { max-width: 46rem; margin: 0 auto; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem 1.3rem; }
@@ -536,11 +554,6 @@
   .oc-backend .pill { margin: 0 0.25rem; }
   .plan-form .row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.9rem; }
   .plan-form .row > label { display: inline-flex; align-items: center; gap: 0.3rem; }
-  .settings-save-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 0.8rem; margin-top: 1rem;
-    padding: 0.75rem 1rem; background: var(--card-bg, var(--bg)); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 -4px 16px rgba(0,0,0,0.06); }
-  .settings-save-bar.dirty { border-color: var(--accent); }
-  .settings-save-bar.dirty #settingsSaveState { color: var(--text); font-weight: 600; }
-  #settingsSaveState.error { color: var(--bad-text); font-weight: 600; }
   .pct-field { display: inline-flex; align-items: center; gap: 0.25rem; }
   .pct-field input { width: 11rem; }
   .pct-suffix { color: var(--muted); font-weight: 600; }
@@ -927,6 +940,7 @@
 
   <section id="view-overview" class="view active">
     <div class="tool-tabs" id="toolTabs" role="tablist" aria-label="Agents and accounts"></div>
+    <div class="payer-nudge" id="payerNudge" hidden></div>
     <div class="card today-strip" id="todayStrip"></div>
     <div class="card" id="last14Card" style="margin-bottom: 1rem;">
       <div class="card-head"><h2 id="last14Title">Last 7 days by agent</h2>
@@ -1136,12 +1150,8 @@
   </section>
 
   <section id="view-settings" class="view">
-    <nav class="settings-nav" id="settingsNav" aria-label="Settings sections"></nav>
-    <div class="card" id="settingsBody"></div>
-    <div class="settings-save-bar" id="settingsSaveBar">
-      <button type="button" id="settingsSaveBtn" class="btn-primary">Save settings</button>
-      <span id="settingsSaveState" class="muted" role="status">No unsaved changes.</span>
-    </div>
+    <div id="settingsSaveState" class="muted" role="status">Changes save as soon as you make them.</div>
+    <div id="settingsBody"></div>
   </section>
   </div>
 </main>
@@ -3300,7 +3310,7 @@ const labelDrafts = {};   // typed but not yet saved, so a re-render never wipes
 function settingsLabelInputHtml(accountUuid, currentLabel, unnamed) {
   const saved = unnamed ? '' : (currentLabel || '');
   const value = Object.prototype.hasOwnProperty.call(labelDrafts, accountUuid) ? labelDrafts[accountUuid] : saved;
-  return `<input type="text" class="settings-field" data-label-uuid="${escAttr(accountUuid)}" data-saved="${escAttr(saved)}" maxlength="80" autocomplete="off" aria-label="Name for ${escAttr(accountUuid)}" placeholder="Name this account" value="${escAttr(value)}" style="min-width:16rem;">`;
+  return `<input type="text" class="settings-field" data-label-uuid="${escAttr(accountUuid)}" data-saved="${escAttr(saved)}" maxlength="80" autocomplete="off" aria-label="Name for ${escAttr(accountUuid)}" placeholder="Name this account" value="${escAttr(value)}">`;
 }
 function labelFormHtml(accountUuid, currentLabel, unnamed) {
   const saved = unnamed ? '' : (currentLabel || '');
@@ -3320,7 +3330,18 @@ function labelFormHtml(accountUuid, currentLabel, unnamed) {
 // section "payers". A toggle you have not touched is auto: it follows the
 // account's plan (the server works that out). Clicking a side sets it for good.
 function payerSettings() { return (appSettings && appSettings.payers) || null; }
-function payerWorkLabel(name) { return name ? 'Work (' + name + ')' : 'Work'; }
+function payerWorkLabel(name) {
+  return name ? 'Work (' + name + ')' : 'Work';
+}
+// flagKey -> { text, error }: the short "Saved" (or the error) shown beside a row
+const saveFlags = {};
+function saveFlagHtml(key) {
+  const f = saveFlags[key];
+  return `<span class="save-flag${f && f.error ? ' error' : ''}" data-flag-for="${escAttr(key)}" role="status">${f ? escHtml(f.text) : ''}</span>`;
+}
+// strict (Settings page): nothing is highlighted until the person picks a side,
+// and an account they have not chosen for is marked, so it is clear a choice is
+// needed. The first-run setup keeps the older view that shows the guess as picked.
 function payerCellInner(cell) {
   const work = payerWorkLabel(cell.dataset.workName);
   const value = cell.dataset.value || '';
@@ -3329,22 +3350,29 @@ function payerCellInner(cell) {
     return btn('personal', 'Personal') + btn('work', work) + btn('', 'Not set');
   }
   const auto = cell.dataset.auto || '';
-  const eff = value || auto;
+  const strict = !!cell.dataset.strict;
+  const eff = strict ? value : (value || auto);
   const btn = (v, l) => `<button type="button" data-pv="${v}" class="${v === eff ? 'active' : ''}" aria-pressed="${v === eff}">${escHtml(l)}</button>`;
   let note;
-  if (value) note = 'Set by you' + (auto ? ' · <a href="#" data-payer-reset>use auto</a>' : '');
+  if (strict) {
+    const guess = auto ? (auto === 'work' ? payerWorkLabel(cell.dataset.workName) : 'Personal') : '';
+    if (value) note = '<a href="#" data-payer-reset>clear my choice</a>';
+    else note = `<span class="unset-note" title="${escAttr(cell.dataset.autoRule || '')}">Not chosen yet.${guess ? ' Until you pick, this counts as ' + escHtml(guess) + '.' : ''}</span>`;
+  } else if (value) note = 'Set by you' + (auto ? ' · <a href="#" data-payer-reset>use auto</a>' : '');
   else if (auto) note = `<span title="${escAttr(cell.dataset.autoRule || '')}">auto</span>`;
   else note = 'Not set';
-  return `<span class="payer-toggle">${btn('personal', 'Personal')}${btn('work', work)}</span><div class="muted payer-note">${note}</div>`;
+  const flag = strict && cell.dataset.payerKey ? saveFlagHtml(cell.dataset.payerKey) : '';
+  return `<span class="payer-toggle">${btn('personal', 'Personal')}${btn('work', work)}</span><div class="muted payer-note${strict && !value ? ' unset-note' : ''}">${note}${flag}</div>`;
 }
-function payerCellHtml(key, label) {
+function payerCellHtml(key, label, strict) {
   const ps = payerSettings();
   if (!ps) return '<span class="muted">Loading…</span>';
   const saved = (ps.accounts || {})[key] || '';
   const r = (ps.resolved || {})[key] || {};
-  return `<div class="payer-cell" role="group" aria-label="Who pays for ${escAttr(label || key)}" data-payer-key="${escAttr(key)}" data-saved="${escAttr(saved)}" data-value="${escAttr(saved)}" data-auto="${escAttr(r.auto || '')}" data-auto-rule="${escAttr(r.autoRule || '')}" data-work-name="${escAttr(ps.workName || '')}">${payerCellInner({ dataset: { value: saved, auto: r.auto || '', autoRule: r.autoRule || '', workName: ps.workName || '' }, hasAttribute: () => false })}</div>`;
+  const st = strict ? '1' : '';
+  return `<div class="payer-cell${strict && !saved ? ' unset' : ''}" role="group" aria-label="Who pays for ${escAttr(label || key)}" data-payer-key="${escAttr(key)}" data-saved="${escAttr(saved)}" data-value="${escAttr(saved)}" data-auto="${escAttr(r.auto || '')}" data-auto-rule="${escAttr(r.autoRule || '')}" data-work-name="${escAttr(ps.workName || '')}"${strict ? ' data-strict="1"' : ''}>${payerCellInner({ dataset: { value: saved, auto: r.auto || '', autoRule: r.autoRule || '', workName: ps.workName || '', strict: st, payerKey: key }, hasAttribute: () => false })}</div>`;
 }
-function payerSettingsLinesHtml() {
+function payerSettingsLinesHtml(strict) {
   const ps = payerSettings();
   if (!ps) return '';
   const cur = ps.payAsYouGo || '';
@@ -3352,11 +3380,11 @@ function payerSettingsLinesHtml() {
   const fake = { dataset: { value: cur, workName: name }, hasAttribute: a => a === 'data-payg-default' };
   return `<div class="payer-line">
       <span>Pay-as-you-go usage (API keys) counts as</span>
-      <span class="payer-toggle payer-cell" data-payg-default data-saved="${escAttr(cur)}" data-value="${escAttr(cur)}" data-work-name="${escAttr(name)}">${payerCellInner(fake)}</span>
+      <span class="payer-toggle payer-cell" data-payg-default data-saved="${escAttr(cur)}" data-value="${escAttr(cur)}" data-work-name="${escAttr(name)}"${strict ? ' data-strict="1"' : ''}>${payerCellInner(fake)}</span>${strict ? saveFlagHtml('payg') : ''}
     </div>
     <div class="payer-line">
       <label for="payerWorkName">Name for work (optional)</label>
-      <input id="payerWorkName" class="settings-field" data-work-name-input data-saved="${escAttr(name)}" maxlength="40" autocomplete="off" placeholder="e.g. your employer or team" value="${escAttr(name)}" style="min-width:14rem;">
+      <input id="payerWorkName" class="settings-field" data-work-name-input data-saved="${escAttr(name)}" maxlength="40" autocomplete="off" placeholder="e.g. your employer or team" value="${escAttr(name)}" style="min-width:14rem;">${strict ? saveFlagHtml('workname') : ''}
     </div>`;
 }
 document.addEventListener('click', (e) => {
@@ -3371,8 +3399,11 @@ document.addEventListener('click', (e) => {
   cell.dataset.value = reset ? '' : pick.dataset.pv;
   cell.innerHTML = payerCellInner(cell);
   if (cell.closest('#wizardOverlay')) return;   // the wizard saves on Finish
-  settingsSaveMsg = '';
-  setSettingsDirty(true);
+  // Settings: a choice saves as soon as it is made.
+  cell.classList.toggle('unset', !cell.dataset.value && !cell.hasAttribute('data-payg-default'));
+  const row = cell.closest('.acct-row');
+  if (row) row.classList.toggle('unset', !cell.dataset.value);
+  autosaveSettings(settingsAutosaveSpec(cell));
 });
 
 // First-run setup. Four short steps: what was found, who pays, anything we
@@ -3565,24 +3596,40 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && wiz) wizar
 
 function accountNamesSectionHtml() {
   const rows = nameableAccounts();
-  const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names and who pays</div>
-    <div class="muted" style="margin-bottom:0.6rem;">Name each account and say who pays for it. “auto” was read from the account's plan.</div>
-    ${payerSettingsLinesHtml()}`;
-  if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>';
+  const intro = `<p class="muted" style="margin:0 0 0.7rem;">For each account, choose who pays for it: Personal or Work. Your choice saves as soon as you click it. Naming an account is optional.</p>`;
+  const extra = `<div style="border-top:1px solid var(--border); padding-top:0.8rem;">${payerSettingsLinesHtml(true)}</div>
+    <div class="row" style="margin-top:0.6rem;"><button type="button" class="btn" id="setupAgainBtn">Run setup again</button>
+      <span class="muted">A short walk through your accounts, who pays for each, and anything we could not work out.</span></div>`;
+  if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>' + extra;
+  const ps = payerSettings();
   const body = rows.map(a => {
     const unnamed = isUnlabelledAccount(a);
     const shown = unnamed ? (a.fallbackLabel || 'No name yet') : a.label;
     const kind = a.kind ? `<div class="muted">${escHtml(a.kind)}</div>` : '';
-    return `<tr>
-      <td><div>${escHtml(shown)}</div>${kind}<div class="muted tnum">${escHtml(a.accountUuid)}</div></td>
-      <td>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}</td>
-      <td>${payerCellHtml(a.accountUuid, shown)}</td>
-    </tr>`;
+    const unset = !!ps && !(ps.accounts || {})[a.accountUuid];
+    return `<div class="acct-row${unset ? ' unset' : ''}">
+      <div class="acct-id"><div><b>${escHtml(shown)}</b></div>${kind}<div class="muted tnum" style="font-size:0.75rem;">${escHtml(a.accountUuid)}</div></div>
+      <div class="acct-name"><div class="acct-label">Name (optional)</div>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}${saveFlagHtml('name:' + a.accountUuid)}</div>
+      <div class="acct-pay"><div class="acct-q">Who pays for this account?</div>${payerCellHtml(a.accountUuid, shown, true)}</div>
+    </div>`;
   }).join('');
-  return intro + `<table class="settings-label-table" style="margin-bottom:0.9rem;">
-    <thead><tr><th>Account</th><th>Name</th><th>Who pays</th></tr></thead>
-    <tbody>${body}</tbody>
-  </table>`;
+  return intro + `<div style="margin-bottom:0.9rem;">${body}</div>` + extra;
+}
+
+// How many accounts still have no payer chosen (the Overview reminds you until it is 0).
+function payerNudgeCount() {
+  const ps = payerSettings();
+  if (!ps || !data) return 0;
+  return nameableAccounts().filter(a => !(ps.accounts || {})[a.accountUuid]).length;
+}
+function renderPayerNudge() {
+  const el = document.getElementById('payerNudge');
+  if (!el) return;
+  const n = payerNudgeCount();
+  el.hidden = !n;
+  if (!n) { el.innerHTML = ''; return; }
+  el.innerHTML = `<button type="button" class="text-btn" data-goto-settings>${n} account${n === 1 ? ' needs' : 's need'} a payer. Choose Personal or Work in Settings ›</button>`;
+  el.querySelector('button').onclick = () => setTab('settings');
 }
 
 function applyLabelLocally(accountUuid, label, note) {
@@ -4525,7 +4572,7 @@ function pricingRegionSectionHtml() {
       Pricing region <span class="muted" title="Used when an account's billing currency is not known. If the provider publishes a price in that currency it is the default; otherwise the US dollar list price is shown, never a converted amount.">(?)</span>
     </div>
     <div class="row">${opt('auto', escHtml(Here() + "'s region"))}${opt('UK', 'United Kingdom (GBP)')}${opt('US', 'United States (USD)')}
-      <span class="muted" id="pricingRegionStatus">${escHtml(autoNote)}</span>
+      <span class="muted" id="pricingRegionStatus">${escHtml(autoNote)}</span>${saveFlagHtml('region')}
     </div>`;
 }
 function seatPriceSectionHtml() {
@@ -4547,7 +4594,7 @@ function seatPriceSectionHtml() {
       <td>${listPriceCellHtml(tv)}</td>
       <td><div class="seat-row" style="margin:0;">
         <input type="number" class="settings-field" min="0.01" step="0.01" data-seat-amount="${escAttr(key)}" value="${user ? escAttr(user.amount) : ''}" placeholder="${tv.seat && tv.seat.source === 'default' ? 'list price' : 'set seat price'}" style="width:120px;" title="Leave empty to use the list price">
-        <span>${curHtml} / month</span>
+        <span>${curHtml} / month</span>${saveFlagHtml('seat:' + key)}
         ${user ? `<button type="button" class="btn" data-seat-clear="${escAttr(key)}" title="Empty the box, so the list price is used after you save">Use list price</button>` : ''}
       </div></td>
     </tr>`;
@@ -4940,6 +4987,7 @@ async function loadAppSettingsNow() {
   } catch (e) {
     appSettingsMsg = 'Could not read app settings: ' + (e.message || e);
   }
+  renderPayerNudge();
   if (tab === 'settings') renderSettingsApp(true);
   maybeAutoOpenWizard();
 }
@@ -4966,6 +5014,7 @@ async function postJson(url, body) {
   if (!res.ok || json.ok === false) throw new Error(json.error || ('HTTP ' + res.status));
   return json;
 }
+let notifMoreOpen = false;
 function renderSettingsApp(forceRender) {
   const box = document.getElementById('settingsApp');          // inside Advanced
   const top = document.getElementById('settingsNotifTop');     // Notifications, on the main page
@@ -5000,15 +5049,12 @@ function renderSettingsApp(forceRender) {
     : notifier === 'notify-send' ? 'Shown as desktop notifications (notify-send) while the server is running'
     : 'Shown as desktop notifications while the server is running';
   if (top) top.innerHTML = `
-    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Notifications</div>
-    <div class="row"><label><input type="checkbox" class="settings-field" id="notifEnabled" ${ns.enabled ? 'checked' : ''}> Tell me when a plan is nearly used up</label></div>
-    <div class="muted" style="margin-bottom:0.9rem;">More choices (start at login, when to tell you, a test) are under <a href="#" data-open-advanced="settingsApp">Advanced</a>.</div>`;
-  if (box) box.innerHTML = `
-    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">Start at login and notifications</div>
+    <div class="row"><label><input type="checkbox" class="settings-field" id="notifEnabled" ${ns.enabled ? 'checked' : ''}> Tell me when a plan is nearly used up</label>${saveFlagHtml('notif')}</div>
     <div class="row"><label><input type="checkbox" class="settings-field" id="loginToggle" ${login.enabled ? 'checked' : ''}> Start Agentic Spend at login</label>
       <span class="muted" id="loginStatus" role="status">${escHtml(loginLine)}</span></div>
-    <div class="muted" style="margin-bottom:0.9rem;">Keeps the server running in the background, so plan readings and notifications carry on with the browser closed. ${escHtml(loginHow)} Same as <code>agentic-spend login on</code>.</div>
-    <div class="row"><label for="notifThresholds">Default thresholds</label>
+    <div class="muted" style="margin-bottom:0.6rem;">Keeps the server running in the background, so plan readings and notifications carry on with the browser closed. ${escHtml(loginHow)} Same as <code>agentic-spend login on</code>.</div>`;
+  if (box) box.innerHTML = `<details class="settings-sub" id="settingsNotifMore"${notifMoreOpen ? ' open' : ''}><summary>When to tell me, and a test</summary>
+    <div class="row" style="margin-top:0.5rem;"><label for="notifThresholds">Default thresholds</label>
       <span class="pct-field"><input type="text" class="settings-field threshold-input" inputmode="numeric" id="notifThresholds" value="${escAttr((ns.thresholds || []).join(', '))}" placeholder="${escAttr(NOTIFY_DEFAULT_THRESHOLDS.join(', '))}" aria-describedby="notifThresholdsHelp"><span class="pct-suffix">%</span></span>
       <span class="field-error" role="alert"></span>
       <span class="muted" id="notifThresholdsHelp">Whole numbers from 1 to 100, comma separated, up to five (for example 80, 95). Each fires once per plan window. Leave a plan's box below empty to use these.</span></div>
@@ -5020,7 +5066,9 @@ function renderSettingsApp(forceRender) {
       <button type="button" id="notifTest" class="secondary">Send test notification</button>
       <span class="muted" id="notifStatus" role="status">${escHtml(appSettingsMsg)}</span>
     </div>
-    <div class="muted">${escHtml(notifyHow)}${appSettings.notifications.appActive ? '. The menu bar app is running, so it shows them' : ''}.</div>`;
+    <div class="muted">${escHtml(notifyHow)}${appSettings.notifications.appActive ? '. The menu bar app is running, so it shows them' : ''}.</div></details>`;
+  const more = document.getElementById('settingsNotifMore');
+  if (more) more.addEventListener('toggle', () => { notifMoreOpen = more.open; });
   appSettingsMsg = '';
   const status = document.getElementById('notifStatus');
   if (!status) return;
@@ -5050,8 +5098,8 @@ function opencodeBackendsSectionHtml() {
       <td><div><b>${escHtml(p.label)}</b></div><div class="muted tnum">${escHtml(p.provider)}</div></td>
       <td class="muted" title="${escAttr(models.join(', '))}">${escHtml(models.slice(0, 3).join(', '))}${models.length > 3 ? ` +${models.length - 3}` : ''}</td>
       <td>${detected}<div class="muted" style="font-size:0.75rem;">${escHtml(p.detectedFrom || '')}</div></td>
-      <td><select class="settings-field" data-oc-provider="${escAttr(p.provider)}">${opts.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select></td>
-      <td>${payerCellHtml('opencode:' + p.provider, p.label)}</td>
+      <td><select class="settings-field" data-oc-provider="${escAttr(p.provider)}">${opts.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>${saveFlagHtml('oc:' + p.provider)}</td>
+      <td>${payerCellHtml('opencode:' + p.provider, p.label, true)}</td>
     </tr>`;
   }).join('');
   return `
@@ -5061,63 +5109,106 @@ function opencodeBackendsSectionHtml() {
     <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-let settingsDirty = false;
-let settingsSaveMsg = '';
-function setSettingsDirty(dirty) {
-  settingsDirty = dirty;
-  const bar = document.getElementById('settingsSaveBar');
+let settingsDirty = false;   // something typed that is not saved yet (a re-render must not wipe it)
+const SETTINGS_STATUS_DEFAULT = 'Changes save as soon as you make them.';
+const saveFlagTimers = {};
+function setSettingsDirty(dirty) { settingsDirty = dirty; }
+function setSettingsStatus(text, isError) {
   const st = document.getElementById('settingsSaveState');
-  if (bar) bar.classList.toggle('dirty', dirty);
-  if (st) st.textContent = dirty ? 'You have unsaved changes.' : (settingsSaveMsg || 'No unsaved changes.');
+  if (!st) return;
+  st.textContent = text || SETTINGS_STATUS_DEFAULT;
+  st.classList.toggle('error', !!isError);
+}
+// The short word next to the row that was just changed: Saving…, Saved, or why not.
+function showSaveFlag(key, text, isError) {
+  if (key) {
+    if (text) saveFlags[key] = { text, error: !!isError }; else delete saveFlags[key];
+    document.querySelectorAll('[data-flag-for]').forEach(el => {
+      if (el.dataset.flagFor !== key) return;
+      el.textContent = text || '';
+      el.classList.toggle('error', !!isError);
+    });
+    clearTimeout(saveFlagTimers[key]);
+    if (text === 'Saved') saveFlagTimers[key] = setTimeout(() => {
+      if (saveFlags[key] && saveFlags[key].text === 'Saved') showSaveFlag(key, '');
+    }, 3500);
+  }
+  if (isError) setSettingsStatus(text, true);
+  else if (text) setSettingsStatus(text === 'Saved' ? 'Saved on this machine.' : text, false);
+  else { const st = document.getElementById('settingsSaveState'); if (st && !st.classList.contains('error')) setSettingsStatus('', false); }
 }
 let planFormDirty = false;
+function manualFormDirty() {
+  const k = document.getElementById('providerApiKey');
+  return planFormDirty || !!(k && k.value.trim());
+}
 
-function collectSettingsForm() {
+// groups: which parts of the form to read (null = all). scope: read only inside
+// this element (one row), so a click on one account sends only that account.
+function collectSettingsForm(opts) {
+  const groups = opts && opts.groups || null;
+  const scope = opts && opts.scope || null;
+  const want = g => !groups || groups.includes(g);
+  const pick = sel => scope ? (scope.matches(sel) ? [scope] : [...scope.querySelectorAll(sel)]) : [...document.querySelectorAll('#settingsBody ' + sel)];
   const body = {};
   const errors = [];
-  const labels = {};
-  document.querySelectorAll('#settingsBody [data-label-uuid]').forEach(inp => {
-    const v = inp.value.replace(/\s+/g, ' ').trim();
-    if (v && v !== inp.dataset.saved) labels[inp.dataset.labelUuid] = v;
-  });
-  body.labels = labels;
-  const region = document.querySelector('#settingsBody input[name="pricingRegion"]:checked');
-  if (region) body.pricingRegion = region.value;
-  const seats = {};
-  document.querySelectorAll('#settingsBody [data-seat-amount]').forEach(inp => {
-    const key = inp.getAttribute('data-seat-amount');
-    const cur = document.querySelector(`#settingsBody [data-seat-currency="${CSS.escape(key)}"]`);
-    const raw = inp.value.trim();
-    if (raw && !(parseFloat(raw) > 0)) errors.push('Seat price for ' + key + ' must be above 0.');
-    seats[key] = { amount: raw ? parseFloat(raw) : null, currency: cur ? cur.value : null };
-  });
-  if (Object.keys(seats).length) body.seatPrices = seats;
-  const oc = {};
-  document.querySelectorAll('#settingsBody [data-oc-provider]').forEach(sel => { oc[sel.dataset.ocProvider] = sel.value; });
-  if (Object.keys(oc).length) body.opencodeProviders = oc;
-  const payerChanges = {};
-  const acct = {};
-  document.querySelectorAll('#settingsBody .payer-cell[data-payer-key]').forEach(c => {
-    if ((c.dataset.value || '') !== (c.dataset.saved || '')) acct[c.dataset.payerKey] = c.dataset.value || 'auto';
-  });
-  if (Object.keys(acct).length) payerChanges.accounts = acct;
-  const paygCell = document.querySelector('#settingsBody [data-payg-default]');
-  if (paygCell && (paygCell.dataset.value || '') !== (paygCell.dataset.saved || '')) payerChanges.payAsYouGo = paygCell.dataset.value || 'unlabelled';
-  const wn = document.getElementById('payerWorkName');
-  if (wn && wn.value.trim() !== (wn.dataset.saved || '')) payerChanges.workName = wn.value.trim();
-  if (Object.keys(payerChanges).length) body.payers = payerChanges;
-  const agentSel = document.getElementById('planAgentSelect');
-  if (agentSel && planFormDirty) {
-    body.plan = {
-      agent: agentSel.value, plan: currentPlanName(),
-      coveredByPlan: document.getElementById('planCovered').checked,
-      note: document.getElementById('planNote').value,
-      asOf: document.getElementById('planAsOf').value,
-    };
+  if (want('labels')) {
+    const labels = {};
+    pick('[data-label-uuid]').forEach(inp => {
+      const v = inp.value.replace(/\s+/g, ' ').trim();
+      if (v && v !== inp.dataset.saved) labels[inp.dataset.labelUuid] = v;
+    });
+    body.labels = labels;
   }
-  const key = document.getElementById('providerApiKey');
-  if (key && key.value.trim()) body.openaiKey = key.value.trim();
-  if (document.getElementById('notifEnabled')) {
+  if (want('region')) {
+    const region = document.querySelector('#settingsBody input[name="pricingRegion"]:checked');
+    if (region) body.pricingRegion = region.value;
+  }
+  if (want('seats')) {
+    const seats = {};
+    pick('[data-seat-amount]').forEach(inp => {
+      const key = inp.getAttribute('data-seat-amount');
+      const cur = document.querySelector(`#settingsBody [data-seat-currency="${CSS.escape(key)}"]`);
+      const raw = inp.value.trim();
+      if (raw && !(parseFloat(raw) > 0)) errors.push('Seat price for ' + key + ' must be above 0.');
+      seats[key] = { amount: raw ? parseFloat(raw) : null, currency: cur ? cur.value : null };
+    });
+    if (Object.keys(seats).length) body.seatPrices = seats;
+  }
+  if (want('oc')) {   // the server replaces the whole set, so always send every backend
+    const oc = {};
+    document.querySelectorAll('#settingsBody [data-oc-provider]').forEach(sel => { oc[sel.dataset.ocProvider] = sel.value; });
+    if (Object.keys(oc).length) body.opencodeProviders = oc;
+  }
+  if (want('payers')) {
+    const payerChanges = {};
+    const acct = {};
+    pick('.payer-cell[data-payer-key]').forEach(c => {
+      if ((c.dataset.value || '') !== (c.dataset.saved || '')) acct[c.dataset.payerKey] = c.dataset.value || 'auto';
+    });
+    if (Object.keys(acct).length) payerChanges.accounts = acct;
+    const paygCell = pick('[data-payg-default]')[0];
+    if (paygCell && (paygCell.dataset.value || '') !== (paygCell.dataset.saved || '')) payerChanges.payAsYouGo = paygCell.dataset.value || 'unlabelled';
+    const wn = pick('#payerWorkName')[0];
+    if (wn && wn.value.trim() !== (wn.dataset.saved || '')) payerChanges.workName = wn.value.trim();
+    if (Object.keys(payerChanges).length) body.payers = payerChanges;
+  }
+  if (want('plan')) {
+    const agentSel = document.getElementById('planAgentSelect');
+    if (agentSel && planFormDirty) {
+      body.plan = {
+        agent: agentSel.value, plan: currentPlanName(),
+        coveredByPlan: document.getElementById('planCovered').checked,
+        note: document.getElementById('planNote').value,
+        asOf: document.getElementById('planAsOf').value,
+      };
+    }
+  }
+  if (want('key')) {
+    const key = document.getElementById('providerApiKey');
+    if (key && key.value.trim()) body.openaiKey = key.value.trim();
+  }
+  if (want('notif') && document.getElementById('notifEnabled')) {
     const perPlan = {};
     document.querySelectorAll('#settingsApp input[data-plan-key]').forEach(inp => {
       const err = thresholdError(inp.value);
@@ -5139,79 +5230,95 @@ function collectSettingsForm() {
   return { body, errors: [...new Set(errors)] };
 }
 
-async function saveSettingsForm() {
-  const st = document.getElementById('settingsSaveState');
-  const btn = document.getElementById('settingsSaveBtn');
-  const { body, errors } = collectSettingsForm();
-  if (errors.length) { st.textContent = 'Not saved. ' + errors.join(' '); st.classList.add('error'); return; }
-  st.classList.remove('error');
-  st.textContent = 'Saving…';
-  btn.disabled = true;
+// Saving. Every change goes through /api/settings as soon as it is made: a click
+// on Personal or Work, a field you leave, a switch. One save at a time, in order.
+async function runSettingsSave(spec) {
+  const groups = spec.groups || null;
+  const flagKey = spec.flagKey || '';
+  const { body, errors } = collectSettingsForm({ groups, scope: spec.scope || null });
+  if (errors.length) { showSaveFlag(flagKey, 'Not saved. ' + errors.join(' '), true); return false; }
+  if (!Object.keys(body).length || (Object.keys(body).length === 1 && body.labels && !Object.keys(body.labels).length)) { showSaveFlag(flagKey, ''); return true; }
+  showSaveFlag(flagKey, 'Saving…');
   try {
     const r = await postJson('/api/settings', body);
-    Object.keys(body.labels || {}).forEach(id => { delete labelDrafts[id]; applyLabelLocally(id, body.labels[id], null); });
+    Object.keys(body.labels || {}).forEach(id => {
+      delete labelDrafts[id]; applyLabelLocally(id, body.labels[id], null);
+      document.querySelectorAll('[data-label-uuid]').forEach(inp => { if (inp.dataset.labelUuid === id) inp.dataset.saved = body.labels[id]; });
+    });
+    // What was just sent is now what is saved (not whatever is on screen by now).
+    const pc = body.payers || {};
+    Object.keys(pc.accounts || {}).forEach(k => {
+      document.querySelectorAll('.payer-cell[data-payer-key]').forEach(c => { if (c.dataset.payerKey === k) c.dataset.saved = pc.accounts[k] === 'auto' ? '' : pc.accounts[k]; });
+    });
+    if ('payAsYouGo' in pc) document.querySelectorAll('[data-payg-default]').forEach(c => { c.dataset.saved = pc.payAsYouGo === 'unlabelled' ? '' : pc.payAsYouGo; });
+    if ('workName' in pc) { const wn = document.getElementById('payerWorkName'); if (wn) wn.dataset.saved = pc.workName; }
     if (appSettings) {
       if (r.notifications) appSettings.notifications.settings = r.notifications;
       if (r.login) appSettings.login = r.login;
       if (r.payers) appSettings.payers = r.payers;
     }
-    const keyEl = document.getElementById('providerApiKey');
-    if (keyEl) keyEl.value = '';
-    planFormDirty = false;
-    settingsSaveMsg = (r.saved && r.saved.length ? 'Saved on this machine.' : 'Nothing had changed.') + (r.warnings && r.warnings.length ? ' ' + r.warnings.join(' ') : '');
-    setSettingsDirty(false);
-    renderSettingsApp(true);
-    renderSettingsPage();
+    const warn = r.warnings && r.warnings.length ? r.warnings.join(' ') : '';
+    showSaveFlag(flagKey, warn || 'Saved', !!warn);
+    if (body.plan || body.openaiKey) {   // the manual note and the key have their own Save buttons
+      const keyEl = document.getElementById('providerApiKey');
+      if (keyEl) keyEl.value = '';
+      planFormDirty = false;
+      setSettingsDirty(false);
+      renderSettingsApp(true);
+      renderSettingsPage();
+    } else {
+      setSettingsDirty(manualFormDirty());
+    }
+    renderPayerNudge();
     load(true);
+    return true;
   } catch (e) {
-    st.textContent = 'Not saved: ' + e.message;
-    st.classList.add('error');
-  } finally {
-    btn.disabled = false;
+    showSaveFlag(flagKey, 'Not saved: ' + e.message, true);
+    return false;
   }
 }
+let settingsSaveChain = Promise.resolve();
+function autosaveSettings(spec) {
+  if (!spec) return Promise.resolve(false);
+  const run = settingsSaveChain.then(() => runSettingsSave(spec));
+  settingsSaveChain = run.catch(() => {});
+  return run;
+}
+// What to save, and where to show the result, for a control that was just changed.
+function settingsAutosaveSpec(el) {
+  if (!el || !el.closest || !el.closest('#settingsBody')) return null;
+  if (el.matches('.payer-cell')) return { groups: ['payers'], scope: el, flagKey: el.hasAttribute('data-payg-default') ? 'payg' : el.dataset.payerKey };
+  if (el.matches('[data-label-uuid]')) return { groups: ['labels'], scope: el, flagKey: 'name:' + el.dataset.labelUuid };
+  if (el.id === 'payerWorkName') return { groups: ['payers'], scope: el, flagKey: 'workname' };
+  if (el.matches('input[name="pricingRegion"]')) return { groups: ['region'], flagKey: 'region' };
+  if (el.matches('[data-seat-amount],[data-seat-currency]')) return { groups: ['seats'], scope: el.closest('tr'), flagKey: 'seat:' + (el.dataset.seatAmount || el.dataset.seatCurrency) };
+  if (el.matches('[data-oc-provider]')) return { groups: ['oc'], flagKey: 'oc:' + el.dataset.ocProvider };
+  if (el.closest('#settingsNotifTop, #settingsApp') && el.matches('input, select')) return { groups: ['notif'], flagKey: 'notif' };
+  return null;
+}
 
-// 1.8.7: links to each Settings section, kept in view while you scroll.
-function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); }
 let settingsAdvancedOpen = false;
+const settingsOpen = { accounts: true, notif: false, prices: false };   // which sections are open; Accounts starts open
 function openSettingsAdvanced(scrollToId) {
   settingsAdvancedOpen = true;
   const adv = document.getElementById('settingsAdvanced');
   if (adv) adv.open = true;
   if (scrollToId) setTimeout(() => { const el = document.getElementById(scrollToId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
 }
-function buildSettingsNav() {
-  const nav = document.getElementById('settingsNav');
-  if (!nav) return;
-  const adv = document.getElementById('settingsAdvanced');
-  const advOpen = !!(adv && adv.open);
-  const heads = [...document.querySelectorAll('#settingsBody .plan-form > div.muted[style*="font-weight:600"], #settingsBody .plan-form > div > div.muted[style*="font-weight:600"], #settingsBody .plan-form details > div.muted[style*="font-weight:600"], #settingsBody .plan-form details > div > div.muted[style*="font-weight:600"]')];
-  const items = [];
-  heads.forEach(h => {
-    const text = (h.childNodes[0] && h.childNodes[0].nodeType === 3 ? h.childNodes[0].textContent : h.textContent).replace(/\(\?\)/g, '').trim();
-    if (!text || items.some(i => i.text === text)) return;
-    const inAdvanced = !!h.closest('#settingsAdvanced');
-    if (inAdvanced && !advOpen) return;
-    if (!h.id) h.id = 'set-' + slugify(text);
-    h.classList.add('settings-anchor');
-    items.push({ id: h.id, text });
-  });
-  nav.innerHTML = items.map(i => `<a href="#${escAttr(i.id)}" data-settings-jump="${escAttr(i.id)}">${escHtml(i.text)}</a>`).join('')
-    + (advOpen ? '' : '<a href="#settingsAdvanced" data-settings-jump="settingsAdvanced">Advanced</a>');
-  nav.querySelectorAll('[data-settings-jump]').forEach(a => { a.onclick = e => {
-    e.preventDefault();
-    const target = a.dataset.settingsJump;
-    if (target === 'settingsAdvanced') { openSettingsAdvanced(target); return; }
-    const el = document.getElementById(target);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }; });
+function settingsSectionHtml(id, title, hint, inner, open, elId) {
+  return `<details class="card settings-section" data-section="${id}"${elId ? ` id="${elId}"` : ''}${open ? ' open' : ''}>
+    <summary>${escHtml(title)}${hint ? ` <span class="muted">${escHtml(hint)}</span>` : ''}</summary>
+    <div class="settings-section-body">${inner}</div></details>`;
 }
 function renderSettingsPage() {
-  setTimeout(buildSettingsNav, 0);
-  setTimeout(buildSettingsNav, 800);
   if (!lastPlansCtx) return;
-  // A background refresh must never wipe changes that have not been saved.
-  if (settingsDirty && document.getElementById('settingsBody').childElementCount) return;
+  // A background refresh must never wipe changes that have not been saved,
+  // or a box you are typing in.
+  const bodyEl = document.getElementById('settingsBody');
+  if (settingsDirty && bodyEl.childElementCount) return;
+  const ae = document.activeElement;
+  if (bodyEl.childElementCount && ae && bodyEl.contains(ae) && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT'
+      || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'button'].includes(ae.type)))) return;
   const { sources, plans, providerStatus, liveUsageSetup, unofficialToggles } = lastPlansCtx;
   const openaiOn = (providerStatus || {}).openai;
   const grokOn = (unofficialToggles || {}).grok;
@@ -5240,6 +5347,7 @@ function renderSettingsPage() {
         <textarea id="planNote" rows="2" style="width:100%;" placeholder="e.g. tool's own usage page shows $0 additional usage this month"></textarea>
       </label>
       <div style="display:flex; align-items:center; gap:0.6rem; margin-top:0.5rem;">
+        <button type="button" id="planSaveNoteBtn" class="btn">Save note</button>
         <button type="button" id="planDeleteBtn" style="display:none;">Remove entry</button>
         <span class="muted" id="planFormStatus"></span>
       </div>
@@ -5252,6 +5360,7 @@ function renderSettingsPage() {
       </div>
       <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:flex-end;">
         <label>Admin API key<br><input id="providerApiKey" type="password" placeholder="${openaiOn ? '•••••••• (set, enter a new one to replace)' : 'sk-admin-…'}" style="width:260px;"></label>
+        <button type="button" id="providerSaveKeyBtn" class="btn">Save key</button>
         ${openaiOn ? '<button id="providerRemoveBtn" class="btn">Remove key</button>' : ''}
         <span class="muted" id="providerKeyStatus"></span>
       </div>
@@ -5279,51 +5388,34 @@ function renderSettingsPage() {
   // The common things first: accounts, notifications, appearance. Everything
   // else is still here, under Advanced, which stays open if it was open.
   const advOpen = settingsAdvancedOpen || START_PARAMS.get('advanced') === '1' || !!(document.getElementById('settingsAdvanced') || {}).open;   // ?tab=settings&advanced=1 opens it from a link
-  document.getElementById('settingsBody').innerHTML = `
-    <div class="plan-form" style="border-top:none; padding-top:0; margin-top:0;">
-      <div class="row" style="margin-bottom:0.4rem;"><button type="button" class="btn" id="setupAgainBtn">Run setup again</button>
-        <span class="muted">A short walk through your accounts, who pays for each, and anything we could not work out.</span></div>
-
-      ${accountNamesSectionHtml()}
-
-      <div id="settingsNotifTop"></div>
-
-      ${themeSectionHtml()}
-
-      <details class="settings-advanced" id="settingsAdvanced"${advOpen ? ' open' : ''}>
-        <summary>Advanced <span class="muted" style="font-weight:400;">prices, OpenCode backends, sources and optional extras</span></summary>
-
-        ${settingsSourcesHtml(sources)}
-
-        ${seatPriceSectionHtml()}
-
+  const accountsHtml = accountNamesSectionHtml();
+  const notifHtml = `<div id="settingsNotifTop"></div><div id="settingsApp"></div>${themeSectionHtml()}`;
+  const advancedHtml = `${settingsSourcesHtml(sources)}
         ${opencodeBackendsSectionHtml()}
-
         ${showClaude ? liveUsageSectionHtml(liveUsageSetup) : ''}
-
         ${manualHtml}
-
         ${openaiHtml}
-
         ${grokHtml}
-
         ${grokBotHtml}
-
-        ${aboutSectionHtml()}
-
-        <div id="settingsApp"></div>
-      </details>
-    </div>
-  `;
+        ${aboutSectionHtml()}`;
+  document.getElementById('settingsBody').innerHTML = `<div class="plan-form" style="border-top:none; padding-top:0; margin-top:0;">
+    ${settingsSectionHtml('accounts', 'Accounts and who pays', '', accountsHtml, settingsOpen.accounts)}
+    ${settingsSectionHtml('notif', 'Notifications and appearance', '', notifHtml, settingsOpen.notif)}
+    ${settingsSectionHtml('prices', 'Prices and plans', '', seatPriceSectionHtml(), settingsOpen.prices)}
+    ${settingsSectionHtml('advanced', 'Advanced', 'sources, OpenCode backends and optional extras', advancedHtml, advOpen, 'settingsAdvanced')}
+  </div>`;
   renderSettingsApp(true);
   const adv = document.getElementById('settingsAdvanced');
-  if (adv) adv.addEventListener('toggle', () => { settingsAdvancedOpen = adv.open; buildSettingsNav(); });
+  if (adv) adv.addEventListener('toggle', () => { settingsAdvancedOpen = adv.open; });
+  document.querySelectorAll('#settingsBody details[data-section]').forEach(d => {
+    if (d.dataset.section !== 'advanced') d.addEventListener('toggle', () => { settingsOpen[d.dataset.section] = d.open; });
+  });
   const againBtn = document.getElementById('setupAgainBtn');
   if (againBtn) againBtn.onclick = () => wizardOpen(0);
-  document.querySelectorAll('#settingsBody [data-open-advanced]').forEach(a => { a.onclick = e => {
-    e.preventDefault();
-    openSettingsAdvanced(a.dataset.openAdvanced);
-  }; });
+  const saveNoteBtn = document.getElementById('planSaveNoteBtn');
+  if (saveNoteBtn) saveNoteBtn.onclick = () => autosaveSettings({ groups: ['plan'], flagKey: 'manual' });
+  const saveKeyBtn = document.getElementById('providerSaveKeyBtn');
+  if (saveKeyBtn) saveKeyBtn.onclick = () => autosaveSettings({ groups: ['key'], flagKey: 'openai' });
 
   const liveEnableBtn = document.getElementById('liveUsageEnableBtn');
   if (liveEnableBtn) liveEnableBtn.onclick = enableLiveUsage;
@@ -5352,7 +5444,7 @@ function renderSettingsPage() {
 
   document.querySelectorAll('[data-seat-clear]').forEach(b => { b.onclick = () => {
     const inp = document.querySelector(`[data-seat-amount="${CSS.escape(b.getAttribute('data-seat-clear'))}"]`);
-    if (inp) { inp.value = ''; setSettingsDirty(true); }
+    if (inp) { inp.value = ''; autosaveSettings(settingsAutosaveSpec(inp)); }
   }; });
   if (document.getElementById('grokBotSettingsNote')) fillGrokBotSettingsNote();
   const grokToggle = document.getElementById('grokToggle');
@@ -7150,6 +7242,7 @@ let toolTabsCache = [{ value: 'all', label: 'Overview' }];
 
 function update() {
   if (!data) return;
+  renderPayerNudge();
   if (pendingScrollId) setTimeout(scrollToPending, 0);
   const days = [...data.daily].sort((a, b) => a.period.localeCompare(b.period));
   const today = todayStr();
@@ -7613,7 +7706,6 @@ function onSettingsFieldChange(e) {
   const el = e.target;
   if (!el || !el.closest || !el.closest('#view-settings')) return;
   if (el.id === 'providerApiKey' || (el.classList && el.classList.contains('settings-field'))) {
-    settingsSaveMsg = '';
     setSettingsDirty(true);
   }
   if (el.classList && el.classList.contains('threshold-input')) {
@@ -7625,7 +7717,8 @@ function onSettingsFieldChange(e) {
 }
 document.addEventListener('input', onSettingsFieldChange);
 document.addEventListener('change', onSettingsFieldChange);
-document.getElementById('settingsSaveBtn').onclick = saveSettingsForm;
+// A choice saves as soon as you leave the field (or click, tick or pick).
+document.addEventListener('change', e => { const spec = settingsAutosaveSpec(e.target); if (spec) autosaveSettings(spec); });
 window.addEventListener('beforeunload', e => { if (settingsDirty) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('input', (e) => {
   const el = e.target;

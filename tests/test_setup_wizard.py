@@ -20,7 +20,7 @@ ROOT = os.path.join(os.path.dirname(__file__), os.pardir)
 # Every control the old Settings page had. The slim page moves them; none may go.
 OLD_IDS = ["loginToggle", "loginStatus", "notifEnabled", "notifThresholds", "notifThresholdsHelp", "notifCredits",
            "notifDigest", "notifPace", "notifTest", "notifStatus", "payerWorkName", "planAgentSelect", "planAsOf",
-           "planCovered", "planNote", "providerApiKey", "settingsSaveBar", "settingsSaveBtn", "settingsSaveState"]
+           "planCovered", "planNote", "providerApiKey", "settingsSaveState"]
 OLD_ATTRS = ["data-allowance-key", "data-digest-day", "data-digest-model", "data-label-uuid", "data-oc-provider",
              "data-payer-key", "data-payg-default", "data-plan-key", "data-seat-amount", "data-seat-currency"]
 OLD_SELECTORS = ['name="pricingRegion"']
@@ -144,18 +144,22 @@ class SlimSettingsStaticTests(unittest.TestCase):
             self.assertIn(fn, self.html[a:a + 12000], fn)
 
     def test_top_is_accounts_notifications_appearance_and_the_rest_is_under_collapsed_advanced(self):
+        # 1.8.16: four plain sections, in this order: accounts, notifications and
+        # appearance, prices and plans, advanced. Nothing is dropped.
         a = self.html.index("function renderSettingsPage()")
-        t = self.html[a:a + 12000]
+        t = self.html[a:self.html.index("const adv = document.getElementById('settingsAdvanced')", a)]
         order = [t.index(x) for x in ("accountNamesSectionHtml()", 'id="settingsNotifTop"', "themeSectionHtml()",
-                                       'id="settingsAdvanced"')]
+                                       "const advancedHtml", "settingsSectionHtml('accounts'", "settingsSectionHtml('notif'",
+                                       "settingsSectionHtml('prices', 'Prices and plans', '', seatPriceSectionHtml()",
+                                       "settingsSectionHtml('advanced'")]
         self.assertEqual(order, sorted(order))
-        adv = t[order[-1]:]
-        for fn in ("settingsSourcesHtml(", "seatPriceSectionHtml()", "opencodeBackendsSectionHtml()", "manualHtml", "openaiHtml",
-                   "grokHtml", "grokBotHtml", "aboutSectionHtml()", 'id="settingsApp"'):
+        adv = t[order[3]:order[4]]
+        for fn in ("settingsSourcesHtml(", "opencodeBackendsSectionHtml()", "manualHtml", "openaiHtml",
+                   "grokHtml", "grokBotHtml", "aboutSectionHtml()"):
             self.assertIn(fn, adv, fn)
-        # collapsed unless the person opened it
-        self.assertIn("${advOpen ? ' open' : ''}", t)
-        self.assertNotRegex(t, r'<details[^>]*id="settingsAdvanced"[^>]*\sopen[ >]')
+        self.assertIn('id="settingsApp"', t)
+        # Advanced is collapsed unless the person opened it
+        self.assertIn("advOpen, 'settingsAdvanced'", t)
 
     def test_wizard_is_skippable_and_can_be_run_again(self):
         self.assertIn('id="wizardOverlay"', self.html)

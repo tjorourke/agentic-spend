@@ -423,11 +423,14 @@ class DashboardJsTests(unittest.TestCase):
 
 
 class StaticMarkupTests(unittest.TestCase):
-    def test_one_save_button_in_settings(self):
+    def test_settings_save_as_you_go_with_no_save_bar(self):
+        # 1.8.16: choices save when made; only the manual note and the key (several fields each) have their own button
         src = html()
-        for gone in ('data-seat-save', 'id="pricingRegionSave"', 'id="notifSave"', 'id="planSaveBtn"', 'id="providerSaveBtn"'):
+        for gone in ('data-seat-save', 'id="pricingRegionSave"', 'id="notifSave"', 'id="planSaveBtn"', 'id="providerSaveBtn"',
+                     'id="settingsSaveBtn"', 'id="settingsSaveBar"'):
             self.assertNotIn(gone, src)
-        self.assertEqual(src.count('id="settingsSaveBtn"'), 1)
+        self.assertEqual(src.count('id="planSaveNoteBtn"'), 1)
+        self.assertEqual(src.count('id="providerSaveKeyBtn"'), 1)
         self.assertIn("/api/settings", src)
 
     def test_renames_and_removals(self):
