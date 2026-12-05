@@ -55,9 +55,9 @@ class StaticTests(unittest.TestCase):
         self.assertIn("document.addEventListener('change', e => { const spec = settingsAutosaveSpec(e.target)", self.html)
 
     def test_each_account_asks_who_pays(self):
-        self.assertIn("Who pays for this account?", self.html)
-        self.assertIn("payerCellHtml(a.accountUuid, shown, true)", self.html)
-        self.assertIn("Not chosen yet.", self.html)
+        self.assertIn("Who pays for this one?", self.html)
+        self.assertIn("whoPaysListHtml", self.html)
+        self.assertIn("Not chosen yet", self.html)
         self.assertIn(".payer-cell.unset", self.html)
 
     def test_overview_has_the_reminder_and_it_links_to_settings(self):
@@ -94,7 +94,7 @@ class WhoPaysCellTests(unittest.TestCase):
           out.html = payerCellInner(cell);
         """)
         self.assertEqual(out["html"].count('aria-pressed="true"'), 0)
-        self.assertIn("Not chosen yet.", out["html"])
+        self.assertIn("Not chosen yet", out["html"])
         self.assertIn("this counts as Personal", out["html"])
 
     def test_chosen_account_shows_the_choice_and_a_way_to_clear_it(self):
@@ -126,7 +126,7 @@ class WhoPaysCellTests(unittest.TestCase):
           var data = {};
           let ps = { accounts: { a: 'work', b: 'personal' } };
           function payerSettings() { return ps; }
-          function nameableAccounts() { return [{ accountUuid: 'a' }, { accountUuid: 'b' }, { accountUuid: 'c' }, { accountUuid: 'd' }]; }
+          function whoPaysItems() { return [{ key: 'a' }, { key: 'b' }, { key: 'c' }, { key: 'd' }]; }
           out.two = payerNudgeCount();
           ps = { accounts: { a: 'work', b: 'personal', c: 'work', d: 'work' } };
           out.none = payerNudgeCount();

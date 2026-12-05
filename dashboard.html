@@ -236,15 +236,26 @@
   .settings-section-body > div.muted:first-child { border-top: 0 !important; padding-top: 0 !important; }
   .settings-sub { margin: 0.4rem 0 0.9rem; }
   .settings-sub > summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; }
-  .acct-row { display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: flex-start; padding: 0.8rem 0; border-top: 1px solid var(--border); }
-  .acct-row .acct-id { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-  .acct-row .acct-name { flex: 1 1 14rem; }
-  .acct-row .acct-pay { flex: 1 1 18rem; }
-  .acct-row .acct-label { display: block; font-size: 0.75rem; color: var(--muted); margin-bottom: 0.2rem; }
-  .acct-row .acct-q { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }
-  .acct-row .acct-name input { width: 100%; max-width: 20rem; box-sizing: border-box; }
-  .payer-cell.unset { border: 2px solid var(--accent); border-radius: 8px; padding: 0.45rem 0.6rem; background: var(--neutral-bg); }
-  .payer-cell .payer-note.unset-note { color: var(--text); font-weight: 600; }
+  .who-toolbar { display: flex; flex-wrap: wrap; gap: 0.45rem 1rem; align-items: center; margin: 0 0 0.7rem; font-size: 0.85rem; }
+  .who-toolbar .who-progress { font-weight: 600; }
+  .who-bulk { display: inline-flex; gap: 0.7rem; margin-left: auto; }
+  .who-group { margin: 0 0 0.7rem; }
+  .who-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.8rem; padding: 0.4rem 0.15rem 0.3rem; border-bottom: 1px solid var(--border); font-weight: 700; }
+  .who-group-head .muted { font-weight: 400; }
+  .who-row { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: center; padding: 0.38rem 0.5rem; border: 1px solid transparent; border-bottom: 1px solid var(--border); }
+  .who-row.unset { border: 2px solid var(--accent); border-radius: 8px; background: var(--neutral-bg); margin: 0.15rem 0; }
+  .who-id { flex: 1 1 16rem; min-width: 0; overflow: hidden; }
+  .who-id b { margin-right: 0.4rem; }
+  .who-id .muted { font-size: 0.8rem; }
+  .who-name { flex: 0 1 11rem; }
+  .who-name input { width: 100%; max-width: 12rem; box-sizing: border-box; font: inherit; font-size: 0.82rem; padding: 0.2rem 0.4rem; }
+  .who-pay { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem 0.5rem; flex: 0 1 auto; }
+  .who-row .payer-cell.unset { border: 0; padding: 0; background: transparent; }
+  .who-row .payer-note { font-size: 0.75rem; white-space: nowrap; }
+  .who-row .payer-note.unset-note { color: var(--text); font-weight: 600; }
+  .payg-panel { margin-top: 1rem; padding: 0.8rem 0.95rem; border: 1px solid var(--border); border-radius: 8px; }
+  .payg-panel .payg-head { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.2rem; }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
   .save-flag { font-size: 0.78rem; margin-left: 0.5rem; color: var(--ok-text); }
   .save-flag.error { color: var(--bad-text); font-weight: 600; }
   .payer-nudge { margin: 0 0 0.8rem; padding: 0.55rem 0.9rem; font-size: 0.88rem; border: 2px solid var(--accent); border-radius: 8px; background: var(--neutral-bg); }
@@ -3357,7 +3368,10 @@ function payerCellInner(cell) {
   if (strict) {
     const guess = auto ? (auto === 'work' ? payerWorkLabel(cell.dataset.workName) : 'Personal') : '';
     if (value) note = '<a href="#" data-payer-reset>clear my choice</a>';
-    else note = `<span class="unset-note" title="${escAttr(cell.dataset.autoRule || '')}">Not chosen yet.${guess ? ' Until you pick, this counts as ' + escHtml(guess) + '.' : ''}</span>`;
+    else {
+      const tip = (guess ? 'Until you pick, this counts as ' + guess + '.' : '') + (cell.dataset.autoRule ? ' ' + cell.dataset.autoRule : '');
+      note = `<span class="unset-note"${tip ? ` title="${escAttr(tip.trim())}"` : ''}>Not chosen yet</span>`;
+    }
   } else if (value) note = 'Set by you' + (auto ? ' · <a href="#" data-payer-reset>use auto</a>' : '');
   else if (auto) note = `<span title="${escAttr(cell.dataset.autoRule || '')}">auto</span>`;
   else note = 'Not set';
@@ -3398,12 +3412,18 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   cell.dataset.value = reset ? '' : pick.dataset.pv;
   cell.innerHTML = payerCellInner(cell);
-  if (cell.closest('#wizardOverlay')) return;   // the wizard saves on Finish
-  // Settings: a choice saves as soon as it is made.
-  cell.classList.toggle('unset', !cell.dataset.value && !cell.hasAttribute('data-payg-default'));
-  const row = cell.closest('.acct-row');
-  if (row) row.classList.toggle('unset', !cell.dataset.value);
+  const unset = !cell.dataset.value && !cell.hasAttribute('data-payg-default');
+  cell.classList.toggle('unset', unset);
+  const row = cell.closest('.who-row');
+  if (row) row.classList.toggle('unset', unset);
+  const root = cell.closest('.who-list');
+  if (cell.closest('#wizardOverlay')) {   // the wizard saves on Finish or Decide later
+    if (wiz) wizardCollect();
+    if (root) paintWhoPaysList(root);
+    return;
+  }
   autosaveSettings(settingsAutosaveSpec(cell));
+  if (root) paintWhoPaysList(root);
 });
 
 // First-run setup. Four short steps: what was found, who pays, anything we
@@ -3471,12 +3491,10 @@ function wizardStepHtml(step) {
       : '<p class="muted">Nothing yet. Use one of your AI tools, then run setup again from Settings.</p>');
   }
   if (step === 'who') {
-    const rows = nameableAccounts().map(a => {
-      const shown = isUnlabelledAccount(a) ? (a.fallbackLabel || 'No name yet') : a.label;
-      return `<div class="wizard-row"><span>${escHtml(shown)}</span>${payerCellHtml(a.accountUuid, shown)}</div>`;
-    }).join('');
-    return `<p>Who pays for each account? <span class="muted">“auto” was read from the account's plan.</span></p>${rows || '<p class="muted">No accounts found yet.</p>'}
-      ${payerSettingsLinesHtml().replace('id="payerWorkName"', 'id="wizWorkName"').replace('for="payerWorkName"', 'for="wizWorkName"').replace(' data-work-name-input', '').replace(' class="settings-field"', '')}`;
+    const items = whoPaysItems();
+    return `<p>Pick who pays for each account below. This decides whether its spend shows as personal or work.</p>
+      ${items.length ? whoPaysListHtml({ showNames: false, workNameId: 'wizWorkName' }) : '<p class="muted">No accounts found yet.</p>'}
+      ${payAsYouGoPanelHtml({ workNameId: 'wizWorkName' })}`;
   }
   if (step === 'gaps') {
     const g = wizardGaps();
@@ -3504,10 +3522,22 @@ function renderWizard() {
     <div class="muted" id="wizMsg" role="status" style="min-height:1.2em;">${escHtml(wiz.msg || '')}</div>
     <div class="wizard-foot">
       <span class="wizard-dots">${wiz.steps.map((_, i) => `<span class="${i <= wiz.index ? 'on' : ''}"></span>`).join('')}</span>
-      <span>${wiz.index > 0 ? '<button type="button" class="btn" id="wizBack">Back</button> ' : ''}<button type="button" class="btn-primary" id="wizNext">${last ? 'Finish' : 'Next'}</button></span>
+      <span>${wiz.index > 0 ? '<button type="button" class="btn" id="wizBack">Back</button> ' : ''}<button type="button" class="btn-primary" id="wizNext"${step === 'who' ? ' disabled' : ''}>${last ? 'Finish' : 'Next'}</button>${step === 'who' ? ' <button type="button" class="text-btn" id="wizDecideLater">Decide later</button>' : ''}</span>
     </div></div>`;
-  if (step === 'who') wizardApplyDraft();
+  if (step === 'who') {
+    wizardApplyDraft();
+    const list = box.querySelector('.who-list');
+    if (list) bindWhoPaysList(list);
+    else {
+      const next = document.getElementById('wizNext');
+      const later = document.getElementById('wizDecideLater');
+      if (next) next.disabled = false;
+      if (later) later.hidden = true;
+    }
+  }
   document.getElementById('wizSkip').onclick = wizardSkip;
+  const later = document.getElementById('wizDecideLater');
+  if (later) later.onclick = () => { wizardCollect(); wiz.index++; wiz.msg = ''; renderWizard(); };
   const back = document.getElementById('wizBack');
   if (back) back.onclick = () => { wizardCollect(); wiz.index--; wiz.msg = ''; renderWizard(); };
   document.getElementById('wizNext').onclick = () => { wizardCollect(); if (last) wizardFinish(); else { wiz.index++; wiz.msg = ''; renderWizard(); } };
@@ -3516,7 +3546,8 @@ function renderWizard() {
     box.querySelectorAll('.payer-cell').forEach(c => { c.dataset.workName = nm.value.replace(/\s+/g, ' ').trim(); c.innerHTML = payerCellInner(c); });
   };
   const first = box.querySelector('#wizNext');
-  if (first) first.focus();
+  if (first && !first.disabled) first.focus();
+  else if (later) later.focus();
 }
 function wizardApplyDraft() {
   const box = document.getElementById('wizardOverlay');
@@ -3528,7 +3559,13 @@ function wizardApplyDraft() {
     else if (Object.prototype.hasOwnProperty.call(wiz.who, c.dataset.payerKey)) c.dataset.value = wiz.who[c.dataset.payerKey];
     c.dataset.workName = name;
     c.innerHTML = payerCellInner(c);
+    const unset = !c.dataset.value && !c.hasAttribute('data-payg-default');
+    c.classList.toggle('unset', unset);
+    const row = c.closest('.who-row');
+    if (row) row.classList.toggle('unset', unset);
   });
+  const list = box.querySelector('.who-list');
+  if (list) paintWhoPaysList(list);
 }
 function wizardBody() {
   const body = {};
@@ -3594,33 +3631,227 @@ function maybeAutoOpenWizard() {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && wiz) wizardSkip(); });
 
-function accountNamesSectionHtml() {
-  const rows = nameableAccounts();
-  const intro = `<p class="muted" style="margin:0 0 0.7rem;">For each account, choose who pays for it: Personal or Work. Your choice saves as soon as you click it. Naming an account is optional.</p>`;
-  const extra = `<div style="border-top:1px solid var(--border); padding-top:0.8rem;">${payerSettingsLinesHtml(true)}</div>
-    <div class="row" style="margin-top:0.6rem;"><button type="button" class="btn" id="setupAgainBtn">Run setup again</button>
-      <span class="muted">A short walk through your accounts, who pays for each, and anything we could not work out.</span></div>`;
-  if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>' + extra;
-  const ps = payerSettings();
-  const body = rows.map(a => {
+// A compact who-pays list, used in Settings and in setup step 2. Rows are
+// grouped by tool or provider so 10 or 20 accounts still fit on one screen.
+// Only fields the dashboard already has are shown; a missing detail is omitted.
+const WHO_GROUP_ORDER = ['claude', 'grok', 'openai', 'gemini', 'anthropic', 'opencode'];
+let whoPaysOnlyUnchosen = false;
+
+function signInMethodLabel(accountId) {
+  const raw = String(accountId || '').replace(/^grok-bot:/, '');
+  const pre = raw.split('|')[0].toLowerCase();
+  if (pre === 'google-oauth2' || pre === 'google-oauth' || pre === 'google') return 'signed in with Google';
+  if (pre === 'apple' || pre === 'apple-oauth2') return 'signed in with Apple';
+  if (pre === 'github' || pre === 'github-oauth2') return 'signed in with GitHub';
+  return '';
+}
+function formatPlanDetail(plan) {
+  const p = String(plan || '').trim();
+  if (!p || /^unknown/i.test(p) || /^no subscription/i.test(p)) return '';
+  return /plan$/i.test(p) ? p : p + ' plan';
+}
+function planLabelForKey(key) {
+  const tv = ((data && data.teamValue) || []).find(t => (t.key || t.accountUuid) === key);
+  if (tv && tv.plan) return formatPlanDetail(tv.plan.planLabel);
+  const src = ((data && data.sources) || []).find(s => s.id === key || (s.tool === 'claude' && s.id === key));
+  if (src && src.claudePlan && src.claudePlan.detected) return formatPlanDetail(src.claudePlan.planLabel);
+  if (src && src.plan) return formatPlanDetail(src.plan);
+  return '';
+}
+function whoPaysGroupForOpenCode(provider) {
+  const id = String(provider || '').toLowerCase();
+  if (id === 'google' || id.startsWith('google-') || id.includes('gemini')) return { id: 'gemini', label: 'Gemini' };
+  if (id === 'openai' || id === 'azure' || id.startsWith('openai')) return { id: 'openai', label: 'OpenAI' };
+  if (id === 'xai' || id === 'grok' || id.startsWith('xai')) return { id: 'grok', label: 'Grok' };
+  if (id === 'anthropic') return { id: 'anthropic', label: 'Anthropic' };
+  return { id: 'opencode', label: 'OpenCode' };
+}
+function whoPaysItems() {
+  const items = [];
+  const seen = new Set();
+  const add = it => { if (!it.key || seen.has(it.key)) return; seen.add(it.key); items.push(it); };
+  nameableAccounts().forEach(a => {
+    const grok = String(a.accountUuid).startsWith('grok-bot:')
+      ? grokBotAccounts().find(g => ('grok-bot:' + g.accountId) === a.accountUuid)
+      : null;
     const unnamed = isUnlabelledAccount(a);
-    const shown = unnamed ? (a.fallbackLabel || 'No name yet') : a.label;
-    const kind = a.kind ? `<div class="muted">${escHtml(a.kind)}</div>` : '';
-    const unset = !!ps && !(ps.accounts || {})[a.accountUuid];
-    return `<div class="acct-row${unset ? ' unset' : ''}">
-      <div class="acct-id"><div><b>${escHtml(shown)}</b></div>${kind}<div class="muted tnum" style="font-size:0.75rem;">${escHtml(a.accountUuid)}</div></div>
-      <div class="acct-name"><div class="acct-label">Name (optional)</div>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}${saveFlagHtml('name:' + a.accountUuid)}</div>
-      <div class="acct-pay"><div class="acct-q">Who pays for this account?</div>${payerCellHtml(a.accountUuid, shown, true)}</div>
+    const plan = formatPlanDetail((grok && (grok.plan || grok.planLabel)) || planLabelForKey(a.accountUuid));
+    const title = unnamed ? (plan || a.fallbackLabel || 'No name yet') : a.label;
+    const bits = [];
+    const signIn = signInMethodLabel(a.accountUuid);
+    if (signIn) bits.push(signIn);
+    if (plan && title !== plan) bits.push(plan);
+    add({
+      key: a.accountUuid,
+      group: grok || a.kind === 'Grok Bot' ? 'grok' : 'claude',
+      groupLabel: grok || a.kind === 'Grok Bot' ? 'Grok' : 'Claude',
+      title,
+      detail: bits.join(' · '),
+      account: a,
+      canName: true,
+    });
+  });
+  const sources = (data && data.sources) || [];
+  if (sources.some(s => s.tool === 'codex') || (typeof sourcePresent === 'function' && sourcePresent('codex'))) {
+    const src = sources.find(s => s.tool === 'codex') || {};
+    add({
+      key: 'codex',
+      group: 'openai',
+      groupLabel: 'OpenAI',
+      title: src.label || 'Codex',
+      detail: formatPlanDetail(src.plan),
+      canName: false,
+    });
+  }
+  const providers = Object.values(((data && data.opencodeBackends) || {}).providers || {});
+  providers.forEach(p => {
+    const g = whoPaysGroupForOpenCode(p.provider);
+    const bits = [];
+    if (p.billingLabel && p.billing !== 'unknown') bits.push(p.billingLabel);
+    bits.push('OpenCode backend');
+    add({
+      key: 'opencode:' + p.provider,
+      group: g.id,
+      groupLabel: g.label,
+      title: p.label || p.provider,
+      detail: bits.join(' · '),
+      canName: false,
+    });
+  });
+  return items;
+}
+function whoItemChosenValue(item) {
+  if (wiz && Object.prototype.hasOwnProperty.call(wiz.who, item.key)) return wiz.who[item.key] || '';
+  const ps = payerSettings();
+  return (ps && ps.accounts && ps.accounts[item.key]) || '';
+}
+function whoPaysGroups(items) {
+  const map = new Map();
+  items.forEach(it => {
+    if (!map.has(it.group)) map.set(it.group, { id: it.group, label: it.groupLabel, items: [] });
+    map.get(it.group).items.push(it);
+  });
+  return [...map.values()].sort((a, b) => {
+    const ia = WHO_GROUP_ORDER.indexOf(a.id), ib = WHO_GROUP_ORDER.indexOf(b.id);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.label.localeCompare(b.label);
+  });
+}
+function whoBulkHtml(group) {
+  const g = group ? ` data-who-group="${escAttr(group)}"` : '';
+  return `<span class="who-bulk"><button type="button" class="text-btn" data-who-bulk="personal"${g}>All Personal</button><button type="button" class="text-btn" data-who-bulk="work"${g}>All Work</button></span>`;
+}
+function whoPaysListHtml(opts) {
+  opts = opts || {};
+  const showNames = !!opts.showNames;
+  const items = whoPaysItems();
+  const ps = payerSettings();
+  const groups = whoPaysGroups(items);
+  const rowsFor = g => g.items.map(it => {
+    const saved = (ps && ps.accounts && ps.accounts[it.key]) || '';
+    const chosen = whoItemChosenValue(it);
+    const unset = !chosen;
+    const name = (showNames && it.canName && it.account)
+      ? `<div class="who-name">${settingsLabelInputHtml(it.account.accountUuid, it.account.customLabel || it.account.label, isUnlabelledAccount(it.account))}${saveFlagHtml('name:' + it.key)}</div>`
+      : '';
+    return `<div class="who-row${unset ? ' unset' : ''}" data-who-key="${escAttr(it.key)}" data-who-group="${escAttr(it.group)}">
+      <div class="who-id"><b>${escHtml(it.title)}</b>${it.detail ? ` <span class="muted">${escHtml(it.detail)}</span>` : ''}</div>
+      ${name}
+      <div class="who-pay"><span class="muted" style="font-size:0.75rem;">Who pays for this one?</span>${payerCellHtml(it.key, it.title, true)}${saveFlagHtml(it.key)}</div>
     </div>`;
   }).join('');
-  return intro + `<div style="margin-bottom:0.9rem;">${body}</div>` + extra;
+  const body = groups.map(g => `<section class="who-group" data-who-group="${escAttr(g.id)}">
+    <div class="who-group-head"><span>${escHtml(g.label)}</span> <span class="muted">${g.items.length}</span>${whoBulkHtml(g.id)}</div>
+    ${rowsFor(g)}</section>`).join('');
+  const chosen = items.filter(it => whoItemChosenValue(it)).length;
+  return `<div class="who-list" data-show-names="${showNames ? '1' : '0'}">
+    <div class="who-toolbar">
+      <span class="who-progress">${chosen} of ${items.length} chosen</span>
+      <label><input type="checkbox" class="who-only-unchosen"${whoPaysOnlyUnchosen ? ' checked' : ''}> Show only unchosen</label>
+      ${whoBulkHtml('')}
+    </div>
+    ${body}
+  </div>`;
+}
+function paintWhoPaysList(root) {
+  if (!root) return;
+  const rows = [...root.querySelectorAll('.who-row')];
+  const total = rows.length;
+  const chosen = rows.filter(r => !r.classList.contains('unset')).length;
+  const progress = root.querySelector('.who-progress');
+  if (progress) progress.textContent = chosen + ' of ' + total + ' chosen';
+  const only = !!(root.querySelector('.who-only-unchosen') || {}).checked;
+  whoPaysOnlyUnchosen = only;
+  rows.forEach(r => { r.hidden = only && !r.classList.contains('unset'); });
+  root.querySelectorAll('.who-group').forEach(g => {
+    g.hidden = only && ![...g.querySelectorAll('.who-row')].some(r => !r.hidden);
+  });
+  const next = document.getElementById('wizNext');
+  const later = document.getElementById('wizDecideLater');
+  if (next && later && root.closest('#wizardOverlay')) {
+    const waiting = chosen < total && total > 0;
+    next.disabled = waiting;
+    later.hidden = !waiting;
+  }
+}
+function applyWhoBulk(root, value, group) {
+  if (!root) return;
+  const rows = [...root.querySelectorAll('.who-row')].filter(r => !group || r.dataset.whoGroup === group);
+  rows.forEach(row => {
+    const cell = row.querySelector('.payer-cell[data-payer-key]');
+    if (!cell) return;
+    cell.dataset.value = value;
+    cell.innerHTML = payerCellInner(cell);
+    cell.classList.toggle('unset', !value);
+    row.classList.toggle('unset', !value);
+  });
+  if (root.closest('#wizardOverlay')) {
+    if (wiz) wizardCollect();
+    paintWhoPaysList(root);
+    return;
+  }
+  autosaveSettings({ groups: ['payers'], scope: root, flagKey: 'who-bulk' });
+  paintWhoPaysList(root);
+}
+function bindWhoPaysList(root) {
+  if (!root || root.dataset.bound) return;
+  root.dataset.bound = '1';
+  const box = root.querySelector('.who-only-unchosen');
+  if (box) box.onchange = () => paintWhoPaysList(root);
+  root.addEventListener('click', e => {
+    const btn = e.target.closest('[data-who-bulk]');
+    if (!btn || !root.contains(btn)) return;
+    e.preventDefault();
+    applyWhoBulk(root, btn.dataset.whoBulk, btn.dataset.whoGroup || '');
+  });
+  paintWhoPaysList(root);
+}
+function payAsYouGoPanelHtml(opts) {
+  opts = opts || {};
+  const nameId = opts.workNameId || 'payerWorkName';
+  const inner = payerSettingsLinesHtml(true)
+    .replace('id="payerWorkName"', 'id="' + nameId + '"')
+    .replace('for="payerWorkName"', 'for="' + nameId + '"');
+  return `<div class="payg-panel">
+    <div class="payg-head">API keys you pay per use</div>
+    <p class="muted" style="margin:0 0 0.6rem;">These are not one of the accounts above. This is metered spend from API keys, for example an OpenAI Admin key or an OpenCode provider key.</p>
+    ${inner}
+  </div>`;
+}
+function accountNamesSectionHtml() {
+  const items = whoPaysItems();
+  const intro = `<p class="muted" style="margin:0 0 0.7rem;">Pick who pays for each account below. This decides whether its spend shows as personal or work. Your choice saves as soon as you click it. Naming an account is optional.</p>`;
+  const extra = `${payAsYouGoPanelHtml({ workNameId: 'payerWorkName' })}
+    <div class="row" style="margin-top:0.6rem;"><button type="button" class="btn" id="setupAgainBtn">Run setup again</button>
+      <span class="muted">A short walk through your accounts, who pays for each, and anything we could not work out.</span></div>`;
+  if (!items.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>' + extra;
+  return intro + whoPaysListHtml({ showNames: true, workNameId: 'payerWorkName' }) + extra;
 }
 
 // How many accounts still have no payer chosen (the Overview reminds you until it is 0).
 function payerNudgeCount() {
   const ps = payerSettings();
   if (!ps || !data) return 0;
-  return nameableAccounts().filter(a => !(ps.accounts || {})[a.accountUuid]).length;
+  return whoPaysItems().filter(it => !(ps.accounts || {})[it.key]).length;
 }
 function renderPayerNudge() {
   const el = document.getElementById('payerNudge');
@@ -5099,14 +5330,14 @@ function opencodeBackendsSectionHtml() {
       <td class="muted" title="${escAttr(models.join(', '))}">${escHtml(models.slice(0, 3).join(', '))}${models.length > 3 ? ` +${models.length - 3}` : ''}</td>
       <td>${detected}<div class="muted" style="font-size:0.75rem;">${escHtml(p.detectedFrom || '')}</div></td>
       <td><select class="settings-field" data-oc-provider="${escAttr(p.provider)}">${opts.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select>${saveFlagHtml('oc:' + p.provider)}</td>
-      <td>${payerCellHtml('opencode:' + p.provider, p.label, true)}</td>
     </tr>`;
   }).join('');
   return `
     <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">
       OpenCode backends <span class="muted" title="OpenCode sends each prompt to a backend. The backend is read from OpenCode's own history; billing comes from how you signed in (auth.json) or the provider's own billing model. Override it here if it is wrong, for example a Gemini key on the free tier.">(?)</span>
     </div>
-    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
+    <p class="muted" style="margin:0 0 0.4rem;">Who pays for each backend is under Accounts and who pays.</p>
+    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Billing</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 let settingsDirty = false;   // something typed that is not saved yet (a re-render must not wipe it)
@@ -5410,6 +5641,8 @@ function renderSettingsPage() {
   document.querySelectorAll('#settingsBody details[data-section]').forEach(d => {
     if (d.dataset.section !== 'advanced') d.addEventListener('toggle', () => { settingsOpen[d.dataset.section] = d.open; });
   });
+  const whoList = document.querySelector('#settingsBody .who-list');
+  if (whoList) bindWhoPaysList(whoList);
   const againBtn = document.getElementById('setupAgainBtn');
   if (againBtn) againBtn.onclick = () => wizardOpen(0);
   const saveNoteBtn = document.getElementById('planSaveNoteBtn');
