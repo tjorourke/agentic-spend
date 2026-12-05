@@ -1297,7 +1297,13 @@ def payers_payload():
     has, who pays now and which rule decided (setting, pay-as-you-go default,
     plan data). Read-only; saved through POST /api/settings, section "payers"."""
     saved = payers.load()
-    usage = _cache.get("data") or {}
+    usage = _cache.get("data")
+    if not usage:  # first request after a start: build it once rather than show nothing
+        try:
+            usage = get_usage()
+        except Exception:
+            usage = None
+    usage = usage if isinstance(usage, dict) else {}
     rules = payers.rules(saved, usage)
     keys = set(rules.derived) | set(rules.payg) | set(saved["accounts"])
     keys |= {a.get("accountUuid") for a in usage.get("accounts") or [] if a.get("accountUuid")}
