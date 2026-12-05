@@ -300,6 +300,104 @@ brew update && brew upgrade agentic-spend
   showed US dollars from a UK Mac, and neither ChatGPT's nor OpenCode's pricing pages could
   be read as a published UK pound list, so no GBP rows are shipped for those.
 
+## Ask it anything: the MCP server (unreleased)
+
+`agentic-spend mcp` runs a read-only [MCP](https://modelcontextprotocol.io) server, so an AI
+assistant can answer any question about your usage and cost. Agentic Spend does all the maths;
+the assistant only asks.
+
+```bash
+agentic-spend mcp                    # stdio, for a local MCP client
+agentic-spend mcp --http             # streamable HTTP on http://127.0.0.1:8788/mcp
+agentic-spend mcp --http --port 8797
+agentic-spend mcp --token-path       # create the token if needed and print where it is
+```
+
+- **Read-only.** The tools take the same `/api/usage` payload the dashboard uses, from the server
+  already running on this machine (start it with `agentic-spend --no-open`), and never write
+  `plans.json`, `payers.json` or any setting.
+- **Tools.** `query` (group by day, week, month, tool, provider, account, project, model, payer or
+  status; filters; any date range or preset; compare with the previous period, like for like or the
+  whole previous month, with the change and %; optional seat fees), `summary`, `compare_periods`,
+  `spend_by_payer`, `plans` (detected plan, dated history, the plan on any date, seat fees) and
+  `dimensions` (what exists in your data).
+- **Figures.** Cost is the API-equivalent value at list prices in US dollars. Real, covered and not
+  known follow the weekly report's rules, week by week. Tokens are input + output, cache excluded
+  (cache reads and writes are reported separately). Account is known for each Claude Code account
+  and each OpenCode backend; project only for Claude Code. Seat fees stay in their own currency.
+- **HTTP needs a bearer token** on every request (`Authorization: Bearer ...`). It is read from
+  `mcp-token` in the data directory, created with a random value and mode 0600 when missing, and
+  never printed or logged. HTTP binds 127.0.0.1; a non-loopback `--host` is refused unless you add
+  `--allow-remote`. To reach it from your other machines, put a private, authenticated proxy in
+  front, for example `tailscale serve --bg --https=8443 http://127.0.0.1:8788` (tailnet only; do not
+  use Funnel, which makes it public).
+
+### Keep it running (macOS)
+
+```bash
+agentic-spend mcp --install-agent            # start at login, restart if it stops (port 8788)
+agentic-spend mcp --install-agent --port 8797
+agentic-spend mcp --agent-status             # installed / loaded / pid
+agentic-spend mcp --uninstall-agent
+```
+
+A per-user LaunchAgent (`com.agenticspend.mcp`, `RunAtLoad` and `KeepAlive`) runs
+`agentic-spend mcp --http --port N`, using the Homebrew launcher when installed through brew
+(so it survives `brew upgrade`), else this folder's `mcp_server.py`. The plist holds no token: the
+server reads it from `mcp-token` in the data directory (created with mode 0600 on install). Logs go
+to `.mcp-agent.log` there. It is separate from `agentic-spend login on`, which keeps the dashboard
+server running. Re-running install reloads it with new options. macOS only; on Linux run
+`agentic-spend mcp --http` under your own service manager.
+
+The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a JSON-RPC body
+(`Content-Type: application/json`); anything else is a 401.
+
+### First-run setup and the Settings page
+
+The first time you open the dashboard on a machine where nothing has been chosen yet, a short setup opens by itself: what was found, who pays for each account (Personal or Work), and, only if there is something we could not work out (a seat price, how a backend is billed), those gaps. You can skip it, and **Settings > Run setup again** opens it any time. It saves through the same settings as the Settings page; the only new file is `wizard.json` (`{"done": ..., "skipped": ...}`).
+
+Settings shows the common things first: accounts and who pays, notifications, appearance. Everything else (prices, OpenCode backends, sources, optional keys, start at login) is under **Advanced**, closed until you open it. `?tab=settings&advanced=1` opens it from a link.
+
+### Who pays (Personal or Work)
+
+Set it in **Settings > Account names and who pays**, the same place you name your accounts. Each
+account row has a **Personal / Work** toggle. It shows **auto** when the choice was read from the
+account's plan, and clicking a side sets it for good (**use auto** puts it back). One line sets how
+**pay-as-you-go usage (API keys)** counts, and you can type an optional **name for work**, which is
+saved and shown back to you. `spend_by_payer`, and `query` grouped or filtered by `payer`, split
+spend into personal and work: real spend plus seat fees.
+
+An account is decided by the first rule that applies:
+
+1. **The toggle you set** on its row.
+2. **The pay-as-you-go line**, for an OpenCode backend billed per token (pay as you go or cloud
+   account billing). Subscription seats are not affected.
+3. **Auto, from the plan**: a Claude Team or Enterprise seat is work, a Pro or Max subscription is
+   personal (from the account's `organizationType`); Codex Free, Go and Plus are personal, Enterprise
+   and Edu work; Grok follows Grok Bot's team-seat flag; an OpenCode backend you set to "paid by
+   someone else" is work.
+4. **Not set** (`unlabelled`). Nothing is guessed, and account names are never read.
+
+`spend_by_payer` returns a `basis` for every account, naming the rule that decided it
+(`setting: <id>`, `pay-as-you-go choice`, `plan: <evidence>`, or none), and the `workName` you typed.
+
+**Two keys for the same provider.** OpenCode records which provider a request went to, not which
+key it used, so two keys under one provider id (for example two OpenAI keys, one personal and one
+for work) cannot be told apart. To separate them, give the second key its own named provider
+entry in the opencode config, for example `openai-work` alongside `openai`
+(`"openai-work": {"npm": "@ai-sdk/openai", "options": {"apiKey": "{env:WORK_OPENAI_API_KEY}"}, ...}`),
+and use that entry in the other terminal. Its usage then appears as its own backend, **OpenCode:
+openai-work**, with its own Personal / Work toggle. A provider entry that is not one of OpenCode's
+built-in ids is shown as "billing not known": in Settings > OpenCode backends choose Pay as you go
+for it (the pay-as-you-go line then applies), or set its toggle directly. Usage already recorded
+under a single provider id before you do this cannot be split afterwards, and project folders play
+no part: the same project can be worked on with either key.
+
+The choices are saved in `payers.json` in the data directory (see `payers.json.example`), written
+only by Settings through `POST /api/settings` (section `payers`); `GET /api/payers` reads them with
+the result and rule for each account. Older files that say `me` and `company` still work. The MCP
+tools only read the file.
+
 ## Version 1.8.12
 
 - **A Claude seat is found with no setup.** A Claude account with spend but no plan-limit

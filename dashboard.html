@@ -442,6 +442,27 @@
     border-radius: 7px; padding: 0.3rem 0.65rem; font-size: 0.78rem; font-weight: 600; cursor: pointer;
   }
   .settings-label-table .label-form { margin-top: 0; }
+  .payer-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; vertical-align: middle; }
+  .payer-toggle button { padding: 0.3rem 0.75rem; background: transparent; border: 0; border-right: 1px solid var(--border); cursor: pointer; color: inherit; font: inherit; }
+  .payer-toggle button:last-child { border-right: 0; }
+  .payer-toggle button.active { background: var(--accent); color: #fff; }
+  .payer-cell .payer-note { font-size: 0.75rem; margin-top: 0.2rem; }
+  .settings-advanced { margin-top: 0.9rem; border-top: 1px solid var(--border); padding-top: 0.7rem; }
+  .settings-advanced > summary { cursor: pointer; font-weight: 600; }
+  .wizard-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.45); overflow-y: auto; padding: 2rem 1rem; }
+  .wizard-overlay[hidden] { display: none; }
+  .wizard-panel { max-width: 46rem; margin: 0 auto; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem 1.3rem; }
+  .wizard-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.6rem; }
+  .wizard-title { font-weight: 600; }
+  .wizard-list { margin: 0.4rem 0 0.8rem; padding: 0; list-style: none; }
+  .wizard-list li { padding: 0.25rem 0; border-bottom: 1px solid var(--border-soft); }
+  .wizard-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.45rem 0; border-bottom: 1px solid var(--border-soft); }
+  .wizard-row > span:first-child { flex: 1 1 18rem; min-width: 0; overflow-wrap: anywhere; }
+  .wizard-foot { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin-top: 1rem; }
+  .wizard-dots { display: inline-flex; gap: 0.35rem; }
+  .wizard-dots span { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--border); display: inline-block; }
+  .wizard-dots span.on { background: var(--accent); }
+  .payer-line { margin: 0 0 0.6rem; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
   .cache-bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; background: var(--neutral-bg); }
   .cache-bar span { height: 100%; }
   .cache-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.6rem; font-size: 0.8rem; }
@@ -1117,7 +1138,6 @@
   <section id="view-settings" class="view">
     <nav class="settings-nav" id="settingsNav" aria-label="Settings sections"></nav>
     <div class="card" id="settingsBody"></div>
-    <div class="card settings-app" id="settingsApp" style="margin-top: 1rem;"></div>
     <div class="settings-save-bar" id="settingsSaveBar">
       <button type="button" id="settingsSaveBtn" class="btn-primary">Save settings</button>
       <span id="settingsSaveState" class="muted" role="status">No unsaved changes.</span>
@@ -1125,6 +1145,8 @@
   </section>
   </div>
 </main>
+
+<div id="wizardOverlay" class="wizard-overlay" role="dialog" aria-modal="true" aria-label="Set up Agentic Spend" hidden></div>
 
 <script>
 let data = null;
@@ -2063,6 +2085,7 @@ async function load(force) {
     if (json.stale && json.refreshError) showRefreshBanner(json.refreshError);
     update();
     loadAbout();
+    if (!wizardAutoChecked) Promise.resolve(loadAppSettings(false)).then(maybeAutoOpenWizard);
     schedulePrefetch(!!force);
     if (!perfStarted && PERF_RUN) { perfStarted = true; runTabPerf(); }
   } catch (e) {
@@ -3291,10 +3314,260 @@ function labelFormHtml(accountUuid, currentLabel, unnamed) {
   </form>`;
 }
 
+// Who pays: a Personal / Work toggle on each account row (this table and the
+// OpenCode backends table), one choice for pay-as-you-go usage and an optional
+// name for the work side. Saved in payers.json through POST /api/settings,
+// section "payers". A toggle you have not touched is auto: it follows the
+// account's plan (the server works that out). Clicking a side sets it for good.
+function payerSettings() { return (appSettings && appSettings.payers) || null; }
+function payerWorkLabel(name) { return name ? 'Work (' + name + ')' : 'Work'; }
+function payerCellInner(cell) {
+  const work = payerWorkLabel(cell.dataset.workName);
+  const value = cell.dataset.value || '';
+  if (cell.hasAttribute('data-payg-default')) {
+    const btn = (v, l) => `<button type="button" data-pv="${v}" class="${v === value ? 'active' : ''}" aria-pressed="${v === value}">${escHtml(l)}</button>`;
+    return btn('personal', 'Personal') + btn('work', work) + btn('', 'Not set');
+  }
+  const auto = cell.dataset.auto || '';
+  const eff = value || auto;
+  const btn = (v, l) => `<button type="button" data-pv="${v}" class="${v === eff ? 'active' : ''}" aria-pressed="${v === eff}">${escHtml(l)}</button>`;
+  let note;
+  if (value) note = 'Set by you' + (auto ? ' · <a href="#" data-payer-reset>use auto</a>' : '');
+  else if (auto) note = `<span title="${escAttr(cell.dataset.autoRule || '')}">auto</span>`;
+  else note = 'Not set';
+  return `<span class="payer-toggle">${btn('personal', 'Personal')}${btn('work', work)}</span><div class="muted payer-note">${note}</div>`;
+}
+function payerCellHtml(key, label) {
+  const ps = payerSettings();
+  if (!ps) return '<span class="muted">Loading…</span>';
+  const saved = (ps.accounts || {})[key] || '';
+  const r = (ps.resolved || {})[key] || {};
+  return `<div class="payer-cell" role="group" aria-label="Who pays for ${escAttr(label || key)}" data-payer-key="${escAttr(key)}" data-saved="${escAttr(saved)}" data-value="${escAttr(saved)}" data-auto="${escAttr(r.auto || '')}" data-auto-rule="${escAttr(r.autoRule || '')}" data-work-name="${escAttr(ps.workName || '')}">${payerCellInner({ dataset: { value: saved, auto: r.auto || '', autoRule: r.autoRule || '', workName: ps.workName || '' }, hasAttribute: () => false })}</div>`;
+}
+function payerSettingsLinesHtml() {
+  const ps = payerSettings();
+  if (!ps) return '';
+  const cur = ps.payAsYouGo || '';
+  const name = ps.workName || '';
+  const fake = { dataset: { value: cur, workName: name }, hasAttribute: a => a === 'data-payg-default' };
+  return `<div class="payer-line">
+      <span>Pay-as-you-go usage (API keys) counts as</span>
+      <span class="payer-toggle payer-cell" data-payg-default data-saved="${escAttr(cur)}" data-value="${escAttr(cur)}" data-work-name="${escAttr(name)}">${payerCellInner(fake)}</span>
+    </div>
+    <div class="payer-line">
+      <label for="payerWorkName">Name for work (optional)</label>
+      <input id="payerWorkName" class="settings-field" data-work-name-input data-saved="${escAttr(name)}" maxlength="40" autocomplete="off" placeholder="e.g. your employer or team" value="${escAttr(name)}" style="min-width:14rem;">
+    </div>`;
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  const cell = t.closest('#view-settings .payer-cell, #wizardOverlay .payer-cell');
+  if (!cell) return;
+  const reset = t.closest('[data-payer-reset]');
+  const pick = t.closest('[data-pv]');
+  if (!reset && !pick) return;
+  e.preventDefault();
+  cell.dataset.value = reset ? '' : pick.dataset.pv;
+  cell.innerHTML = payerCellInner(cell);
+  if (cell.closest('#wizardOverlay')) return;   // the wizard saves on Finish
+  settingsSaveMsg = '';
+  setSettingsDirty(true);
+});
+
+// First-run setup. Four short steps: what was found, who pays, anything we
+// could not work out (only shown when there is something), then done. It uses
+// the same /api/settings endpoint and the same Personal/Work toggles as
+// Settings, so nothing new is stored except the "setup finished" flag.
+// Skip closes it for good; Settings > Run setup again opens it any time.
+let wiz = null;
+let wizardAutoChecked = false;
+const WIZ_BILLING = [['payg', 'Pay as you go'], ['cloud', 'Cloud account billing'], ['subscription', 'Included in a subscription'],
+  ['company', 'Paid by someone else'], ['free', 'Free']];
+
+function wizardGaps() {
+  const seats = ((data && data.teamValue) || []).filter(tv => {
+    const label = (tv.plan && tv.plan.planLabel) || '';
+    return !tv.userSeat && !tv.seat && label && !/^no subscription|unknown/i.test(label);
+  }).map(tv => ({ key: tv.key || tv.accountUuid, label: tv.label || tv.key, plan: tv.plan.planLabel,
+    currency: tv.billingCurrency || ((data && data.pricingRegion && data.pricingRegion.currency) || 'USD') }));
+  const ob = (data && data.opencodeBackends) || {};
+  const backends = Object.values(ob.providers || {}).filter(p => p.billing === 'unknown' && !p.setInSettings)
+    .map(p => ({ provider: p.provider, label: p.label }));
+  return { seats, backends };
+}
+function wizardSteps() {
+  const g = wizardGaps();
+  const steps = ['found', 'who'];
+  if (g.seats.length || g.backends.length) steps.push('gaps');
+  steps.push('done');
+  return steps;
+}
+function wizardOpen(startIndex) {
+  wiz = { index: 0, steps: wizardSteps(), who: {}, payg: undefined, workName: undefined, seats: {}, backends: {}, notif: undefined, msg: '' };
+  wiz.index = Math.max(0, Math.min(startIndex || 0, wiz.steps.length - 1));
+  const box = document.getElementById('wizardOverlay');
+  if (!box) return;
+  box.hidden = false;
+  renderWizard();
+}
+function wizardClose() {
+  wiz = null;
+  const box = document.getElementById('wizardOverlay');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+function wizardCollect() {
+  const box = document.getElementById('wizardOverlay');
+  if (!box || !wiz) return;
+  box.querySelectorAll('.payer-cell[data-payer-key]').forEach(c => { wiz.who[c.dataset.payerKey] = c.dataset.value || ''; });
+  const g = box.querySelector('[data-payg-default]');
+  if (g) wiz.payg = g.dataset.value || '';
+  const n = box.querySelector('#wizWorkName');
+  if (n) wiz.workName = n.value.replace(/\s+/g, ' ').trim();
+  box.querySelectorAll('[data-wiz-seat]').forEach(i => { wiz.seats[i.dataset.wizSeat] = { amount: i.value, currency: (box.querySelector('[data-wiz-seat-cur="' + i.dataset.wizSeat + '"]') || {}).value }; });
+  box.querySelectorAll('[data-wiz-backend]').forEach(s => { wiz.backends[s.dataset.wizBackend] = s.value; });
+  const nt = box.querySelector('#wizNotif');
+  if (nt) wiz.notif = nt.checked;
+}
+function wizardStepHtml(step) {
+  if (step === 'found') {
+    const rows = ((data && data.teamValue) || []).map(tv => {
+      const plan = (tv.plan && tv.plan.planLabel) || '';
+      return `<li>${escHtml(tv.label || tv.key)}${plan ? ` <span class="muted">${escHtml(plan)}</span>` : ''}</li>`;
+    }).join('');
+    return `<p>Here is what I found on ${escHtml(here())}.</p>` + (rows
+      ? `<ul class="wizard-list">${rows}</ul><p class="muted">Is something missing? Use that tool once, then run setup again from Settings.</p>`
+      : '<p class="muted">Nothing yet. Use one of your AI tools, then run setup again from Settings.</p>');
+  }
+  if (step === 'who') {
+    const rows = nameableAccounts().map(a => {
+      const shown = isUnlabelledAccount(a) ? (a.fallbackLabel || 'No name yet') : a.label;
+      return `<div class="wizard-row"><span>${escHtml(shown)}</span>${payerCellHtml(a.accountUuid, shown)}</div>`;
+    }).join('');
+    return `<p>Who pays for each account? <span class="muted">“auto” was read from the account's plan.</span></p>${rows || '<p class="muted">No accounts found yet.</p>'}
+      ${payerSettingsLinesHtml().replace('id="payerWorkName"', 'id="wizWorkName"').replace('for="payerWorkName"', 'for="wizWorkName"').replace(' data-work-name-input', '').replace(' class="settings-field"', '')}`;
+  }
+  if (step === 'gaps') {
+    const g = wizardGaps();
+    const seat = g.seats.map(s => `<div class="wizard-row"><span>What do you pay per month for ${escHtml(s.label)}? <span class="muted">${escHtml(s.plan)}</span></span>
+      <span class="seat-row" style="margin:0;"><input type="number" min="0.01" step="0.01" data-wiz-seat="${escAttr(s.key)}" aria-label="Monthly price for ${escAttr(s.label)}">
+      <select data-wiz-seat-cur="${escAttr(s.key)}">${['USD', 'GBP', 'EUR'].map(c => `<option${c === s.currency ? ' selected' : ''}>${c}</option>`).join('')}</select> / month</span></div>`).join('');
+    const be = g.backends.map(b => `<div class="wizard-row"><span>How do you pay for ${escHtml(b.label)}? <span class="muted">${escHtml(b.provider)}</span></span>
+      <select data-wiz-backend="${escAttr(b.provider)}" aria-label="How you pay for ${escAttr(b.label)}"><option value="">Choose…</option>${WIZ_BILLING.map(([v, l]) => `<option value="${v}">${escHtml(l)}</option>`).join('')}</select></div>`).join('');
+    return `<p>A few things I could not work out. You can leave any of them for later.</p>${seat}${be}`;
+  }
+  const on = !!(appSettings && appSettings.notifications && appSettings.notifications.settings && appSettings.notifications.settings.enabled);
+  return `<p>That is all. Everything else, such as prices, sources and optional extras, is under <b>Advanced</b> in Settings.</p>
+    <div class="row"><label><input type="checkbox" id="wizNotif" ${(wiz.notif === undefined ? on : wiz.notif) ? 'checked' : ''}> Tell me when a plan is nearly used up</label></div>`;
+}
+function renderWizard() {
+  const box = document.getElementById('wizardOverlay');
+  if (!box || !wiz) return;
+  const step = wiz.steps[wiz.index];
+  const last = wiz.index === wiz.steps.length - 1;
+  const titles = { found: 'What I found', who: 'Who pays', gaps: 'A few gaps', done: 'All set' };
+  box.innerHTML = `<div class="wizard-panel">
+    <div class="wizard-head"><span class="wizard-title">${escHtml(titles[step])} <span class="muted">· step ${wiz.index + 1} of ${wiz.steps.length}</span></span>
+      <button type="button" class="text-btn" id="wizSkip">Skip setup</button></div>
+    <div id="wizBody">${wizardStepHtml(step)}</div>
+    <div class="muted" id="wizMsg" role="status" style="min-height:1.2em;">${escHtml(wiz.msg || '')}</div>
+    <div class="wizard-foot">
+      <span class="wizard-dots">${wiz.steps.map((_, i) => `<span class="${i <= wiz.index ? 'on' : ''}"></span>`).join('')}</span>
+      <span>${wiz.index > 0 ? '<button type="button" class="btn" id="wizBack">Back</button> ' : ''}<button type="button" class="btn-primary" id="wizNext">${last ? 'Finish' : 'Next'}</button></span>
+    </div></div>`;
+  if (step === 'who') wizardApplyDraft();
+  document.getElementById('wizSkip').onclick = wizardSkip;
+  const back = document.getElementById('wizBack');
+  if (back) back.onclick = () => { wizardCollect(); wiz.index--; wiz.msg = ''; renderWizard(); };
+  document.getElementById('wizNext').onclick = () => { wizardCollect(); if (last) wizardFinish(); else { wiz.index++; wiz.msg = ''; renderWizard(); } };
+  const nm = document.getElementById('wizWorkName');
+  if (nm) nm.oninput = () => {
+    box.querySelectorAll('.payer-cell').forEach(c => { c.dataset.workName = nm.value.replace(/\s+/g, ' ').trim(); c.innerHTML = payerCellInner(c); });
+  };
+  const first = box.querySelector('#wizNext');
+  if (first) first.focus();
+}
+function wizardApplyDraft() {
+  const box = document.getElementById('wizardOverlay');
+  const nm = box.querySelector('#wizWorkName');
+  if (wiz.workName !== undefined && nm) nm.value = wiz.workName;
+  const name = nm ? nm.value.replace(/\s+/g, ' ').trim() : '';
+  box.querySelectorAll('.payer-cell').forEach(c => {
+    if (c.hasAttribute('data-payg-default')) { if (wiz.payg !== undefined) c.dataset.value = wiz.payg; }
+    else if (Object.prototype.hasOwnProperty.call(wiz.who, c.dataset.payerKey)) c.dataset.value = wiz.who[c.dataset.payerKey];
+    c.dataset.workName = name;
+    c.innerHTML = payerCellInner(c);
+  });
+}
+function wizardBody() {
+  const body = {};
+  const ps = payerSettings() || {};
+  const payers = {};
+  const accounts = {};
+  Object.keys(wiz.who).forEach(k => { if ((wiz.who[k] || '') !== ((ps.accounts || {})[k] || '')) accounts[k] = wiz.who[k]; });
+  if (Object.keys(accounts).length) payers.accounts = accounts;
+  if (wiz.payg !== undefined && wiz.payg !== (ps.payAsYouGo || '')) payers.payAsYouGo = wiz.payg;
+  if (wiz.workName !== undefined && wiz.workName !== (ps.workName || '')) payers.workName = wiz.workName;
+  if (Object.keys(payers).length) body.payers = payers;
+  const seats = {};
+  Object.keys(wiz.seats).forEach(k => {
+    const a = parseFloat(wiz.seats[k].amount);
+    if (a > 0) seats[k] = { amount: a, currency: wiz.seats[k].currency || 'USD' };
+  });
+  if (Object.keys(seats).length) body.seatPrices = seats;
+  const chosen = Object.keys(wiz.backends).filter(k => wiz.backends[k]);
+  if (chosen.length) {
+    // This section replaces the whole file, so keep what is already set.
+    const oc = {};
+    Object.values(((data && data.opencodeBackends) || {}).providers || {}).forEach(p => { if (p.setInSettings && p.billing) oc[p.provider] = p.billing; });
+    chosen.forEach(k => { oc[k] = wiz.backends[k]; });
+    body.opencodeProviders = oc;
+  }
+  const ns = (appSettings && appSettings.notifications && appSettings.notifications.settings) || {};
+  if (wiz.notif !== undefined && wiz.notif !== !!ns.enabled) body.notifications = { enabled: wiz.notif };
+  return body;
+}
+async function wizardPost(body, ok) {
+  const msg = document.getElementById('wizMsg');
+  const next = document.getElementById('wizNext');
+  if (next) next.disabled = true;
+  try {
+    const r = await postJson('/api/settings', body);
+    if (appSettings) {
+      if (r.payers) appSettings.payers = r.payers;
+      if (r.notifications) appSettings.notifications.settings = r.notifications;
+    }
+    wizardClose();
+    load(true);
+    if (tab === 'settings') renderSettingsPage();
+    if (ok) ok(r);
+  } catch (e) {
+    if (wiz) wiz.msg = 'Not saved: ' + e.message;
+    if (msg) msg.textContent = 'Not saved: ' + e.message;
+    if (next) next.disabled = false;
+  }
+}
+function wizardFinish() {
+  const body = wizardBody();
+  body.wizard = { done: true, skipped: false };
+  wizardPost(body);
+}
+function wizardSkip() { wizardPost({ wizard: { skipped: true } }); }
+function maybeAutoOpenWizard() {
+  if (wizardAutoChecked || !data || !appSettings) return;
+  wizardAutoChecked = true;
+  const q = START_PARAMS.get('wizard');   // ?wizard=2 opens setup at step 2 (the address is tidied after load)
+  const needed = !!(appSettings.payers && appSettings.payers.wizard && appSettings.payers.wizard.needed);
+  if (q) wizardOpen((parseInt(q, 10) || 1) - 1);
+  else if (needed) wizardOpen(0);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && wiz) wizardSkip(); });
+
 function accountNamesSectionHtml() {
   const rows = nameableAccounts();
-  const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names</div>
-    <div class="muted" style="margin-bottom:0.5rem;">Names are saved on this machine only, in account-labels.json. Rename any account here and the new name shows on every page.</div>`;
+  const intro = `<div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Account names and who pays</div>
+    <div class="muted" style="margin-bottom:0.6rem;">Name each account and say who pays for it. “auto” was read from the account's plan.</div>
+    ${payerSettingsLinesHtml()}`;
   if (!rows.length) return intro + '<div class="muted" style="margin-bottom:0.9rem;">No accounts found on this machine yet.</div>';
   const body = rows.map(a => {
     const unnamed = isUnlabelledAccount(a);
@@ -3303,10 +3576,11 @@ function accountNamesSectionHtml() {
     return `<tr>
       <td><div>${escHtml(shown)}</div>${kind}<div class="muted tnum">${escHtml(a.accountUuid)}</div></td>
       <td>${settingsLabelInputHtml(a.accountUuid, a.customLabel || a.label, unnamed)}</td>
+      <td>${payerCellHtml(a.accountUuid, shown)}</td>
     </tr>`;
   }).join('');
   return intro + `<table class="settings-label-table" style="margin-bottom:0.9rem;">
-    <thead><tr><th>Account</th><th>Name</th></tr></thead>
+    <thead><tr><th>Account</th><th>Name</th><th>Who pays</th></tr></thead>
     <tbody>${body}</tbody>
   </table>`;
 }
@@ -4126,6 +4400,7 @@ function bindAboutSection() {
     verBtn.dataset.bound = '1';
     verBtn.onclick = () => {
       setTab('settings');
+      openSettingsAdvanced();
       setTimeout(() => {
         const h = [...document.querySelectorAll('#settingsBody div.muted')].find(el => (el.textContent || '').trim() === 'About');
         if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4654,15 +4929,19 @@ async function loadAppSettings(force) {
 }
 async function loadAppSettingsNow() {
   try {
-    const [n, l] = await Promise.all([
+    const [n, l, pay] = await Promise.all([
       fetch('/api/notifications', { cache: 'no-store' }).then(r => r.json()),
       fetch('/api/login-item', { cache: 'no-store' }).then(r => r.json()),
+      fetch('/api/payers', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
     ]);
-    appSettings = { notifications: n, login: l };
+    const hadPayers = !!(appSettings && appSettings.payers);
+    appSettings = { notifications: n, login: l, payers: (pay && pay.ok) ? pay : null };
+    if (!hadPayers && appSettings.payers && tab === 'settings' && !settingsDirty) setTimeout(renderSettingsPage, 0);
   } catch (e) {
     appSettingsMsg = 'Could not read app settings: ' + (e.message || e);
   }
   if (tab === 'settings') renderSettingsApp(true);
+  maybeAutoOpenWizard();
 }
 const NOTIFY_DEFAULT_THRESHOLDS = [80, 95];  // notify.py DEFAULT_THRESHOLDS
 function parseThresholdInput(text) {
@@ -4688,12 +4967,19 @@ async function postJson(url, body) {
   return json;
 }
 function renderSettingsApp(forceRender) {
-  const box = document.getElementById('settingsApp');
-  if (!box) return;
-  if (!forceRender && box.contains(document.activeElement)) return;  // do not wipe what the user is typing
+  const box = document.getElementById('settingsApp');          // inside Advanced
+  const top = document.getElementById('settingsNotifTop');     // Notifications, on the main page
+  if (!box && !top) return;
+  const active = document.activeElement;
+  if (!forceRender && ((box && box.contains(active)) || (top && top.contains(active)))) return;  // do not wipe what the user is typing
   if (!forceRender && settingsDirty) return;                         // or what they changed but have not saved
   loadAppSettings(false);
-  if (!appSettings) { box.innerHTML = `<div class="muted">${escHtml(appSettingsMsg || 'Loading app settings…')}</div>`; return; }
+  if (!appSettings) {
+    const loading = `<div class="muted">${escHtml(appSettingsMsg || 'Loading app settings…')}</div>`;
+    if (box) box.innerHTML = loading;
+    if (top) top.innerHTML = loading;
+    return;
+  }
   const ns = appSettings.notifications.settings || {};
   const login = appSettings.login || {};
   const plans = (data && data.planInsights) || [];
@@ -4713,12 +4999,15 @@ function renderSettingsApp(forceRender) {
   const notifyHow = notifier === 'osascript' ? 'Shown as macOS notifications while the server is running'
     : notifier === 'notify-send' ? 'Shown as desktop notifications (notify-send) while the server is running'
     : 'Shown as desktop notifications while the server is running';
-  box.innerHTML = `
-    <div class="card-head"><h2>Background and notifications</h2></div>
+  if (top) top.innerHTML = `
+    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.9rem;">Notifications</div>
+    <div class="row"><label><input type="checkbox" class="settings-field" id="notifEnabled" ${ns.enabled ? 'checked' : ''}> Tell me when a plan is nearly used up</label></div>
+    <div class="muted" style="margin-bottom:0.9rem;">More choices (start at login, when to tell you, a test) are under <a href="#" data-open-advanced="settingsApp">Advanced</a>.</div>`;
+  if (box) box.innerHTML = `
+    <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">Start at login and notifications</div>
     <div class="row"><label><input type="checkbox" class="settings-field" id="loginToggle" ${login.enabled ? 'checked' : ''}> Start Agentic Spend at login</label>
       <span class="muted" id="loginStatus" role="status">${escHtml(loginLine)}</span></div>
     <div class="muted" style="margin-bottom:0.9rem;">Keeps the server running in the background, so plan readings and notifications carry on with the browser closed. ${escHtml(loginHow)} Same as <code>agentic-spend login on</code>.</div>
-    <div class="row"><label><input type="checkbox" class="settings-field" id="notifEnabled" ${ns.enabled ? 'checked' : ''}> Notify me when a plan passes a threshold</label></div>
     <div class="row"><label for="notifThresholds">Default thresholds</label>
       <span class="pct-field"><input type="text" class="settings-field threshold-input" inputmode="numeric" id="notifThresholds" value="${escAttr((ns.thresholds || []).join(', '))}" placeholder="${escAttr(NOTIFY_DEFAULT_THRESHOLDS.join(', '))}" aria-describedby="notifThresholdsHelp"><span class="pct-suffix">%</span></span>
       <span class="field-error" role="alert"></span>
@@ -4734,6 +5023,7 @@ function renderSettingsApp(forceRender) {
     <div class="muted">${escHtml(notifyHow)}${appSettings.notifications.appActive ? '. The menu bar app is running, so it shows them' : ''}.</div>`;
   appSettingsMsg = '';
   const status = document.getElementById('notifStatus');
+  if (!status) return;
   document.getElementById('notifTest').onclick = async () => {
     status.textContent = 'Sending…';
     try {
@@ -4761,13 +5051,14 @@ function opencodeBackendsSectionHtml() {
       <td class="muted" title="${escAttr(models.join(', '))}">${escHtml(models.slice(0, 3).join(', '))}${models.length > 3 ? ` +${models.length - 3}` : ''}</td>
       <td>${detected}<div class="muted" style="font-size:0.75rem;">${escHtml(p.detectedFrom || '')}</div></td>
       <td><select class="settings-field" data-oc-provider="${escAttr(p.provider)}">${opts.map(([v, l]) => `<option value="${v}" ${v === current ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select></td>
+      <td>${payerCellHtml('opencode:' + p.provider, p.label)}</td>
     </tr>`;
   }).join('');
   return `
     <div class="muted" style="font-weight:600; color:var(--text); margin:0.9rem 0 0.3rem; border-top:1px solid var(--border); padding-top:0.7rem;">
       OpenCode backends <span class="muted" title="OpenCode sends each prompt to a backend. The backend is read from OpenCode's own history; billing comes from how you signed in (auth.json) or the provider's own billing model. Override it here if it is wrong, for example a Gemini key on the free tier.">(?)</span>
     </div>
-    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
+    <table class="settings-label-table" style="margin-bottom:0.6rem;"><thead><tr><th>Backend</th><th>Models</th><th>Detected billing</th><th>Billing</th><th>Who pays</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 let settingsDirty = false;
@@ -4804,6 +5095,17 @@ function collectSettingsForm() {
   const oc = {};
   document.querySelectorAll('#settingsBody [data-oc-provider]').forEach(sel => { oc[sel.dataset.ocProvider] = sel.value; });
   if (Object.keys(oc).length) body.opencodeProviders = oc;
+  const payerChanges = {};
+  const acct = {};
+  document.querySelectorAll('#settingsBody .payer-cell[data-payer-key]').forEach(c => {
+    if ((c.dataset.value || '') !== (c.dataset.saved || '')) acct[c.dataset.payerKey] = c.dataset.value || 'auto';
+  });
+  if (Object.keys(acct).length) payerChanges.accounts = acct;
+  const paygCell = document.querySelector('#settingsBody [data-payg-default]');
+  if (paygCell && (paygCell.dataset.value || '') !== (paygCell.dataset.saved || '')) payerChanges.payAsYouGo = paygCell.dataset.value || 'unlabelled';
+  const wn = document.getElementById('payerWorkName');
+  if (wn && wn.value.trim() !== (wn.dataset.saved || '')) payerChanges.workName = wn.value.trim();
+  if (Object.keys(payerChanges).length) body.payers = payerChanges;
   const agentSel = document.getElementById('planAgentSelect');
   if (agentSel && planFormDirty) {
     body.plan = {
@@ -4851,6 +5153,7 @@ async function saveSettingsForm() {
     if (appSettings) {
       if (r.notifications) appSettings.notifications.settings = r.notifications;
       if (r.login) appSettings.login = r.login;
+      if (r.payers) appSettings.payers = r.payers;
     }
     const keyEl = document.getElementById('providerApiKey');
     if (keyEl) keyEl.value = '';
@@ -4870,27 +5173,40 @@ async function saveSettingsForm() {
 
 // 1.8.7: links to each Settings section, kept in view while you scroll.
 function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); }
+let settingsAdvancedOpen = false;
+function openSettingsAdvanced(scrollToId) {
+  settingsAdvancedOpen = true;
+  const adv = document.getElementById('settingsAdvanced');
+  if (adv) adv.open = true;
+  if (scrollToId) setTimeout(() => { const el = document.getElementById(scrollToId); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60);
+}
 function buildSettingsNav() {
   const nav = document.getElementById('settingsNav');
   if (!nav) return;
-  const heads = [...document.querySelectorAll('#settingsBody .plan-form > div.muted[style*="font-weight:600"], #settingsBody .plan-form > div > div.muted[style*="font-weight:600"], #view-settings h2')];
+  const adv = document.getElementById('settingsAdvanced');
+  const advOpen = !!(adv && adv.open);
+  const heads = [...document.querySelectorAll('#settingsBody .plan-form > div.muted[style*="font-weight:600"], #settingsBody .plan-form > div > div.muted[style*="font-weight:600"], #settingsBody .plan-form details > div.muted[style*="font-weight:600"], #settingsBody .plan-form details > div > div.muted[style*="font-weight:600"]')];
   const items = [];
   heads.forEach(h => {
     const text = (h.childNodes[0] && h.childNodes[0].nodeType === 3 ? h.childNodes[0].textContent : h.textContent).replace(/\(\?\)/g, '').trim();
     if (!text || items.some(i => i.text === text)) return;
+    const inAdvanced = !!h.closest('#settingsAdvanced');
+    if (inAdvanced && !advOpen) return;
     if (!h.id) h.id = 'set-' + slugify(text);
     h.classList.add('settings-anchor');
     items.push({ id: h.id, text });
   });
-  nav.innerHTML = items.map(i => `<a href="#${escAttr(i.id)}" data-settings-jump="${escAttr(i.id)}">${escHtml(i.text)}</a>`).join('');
+  nav.innerHTML = items.map(i => `<a href="#${escAttr(i.id)}" data-settings-jump="${escAttr(i.id)}">${escHtml(i.text)}</a>`).join('')
+    + (advOpen ? '' : '<a href="#settingsAdvanced" data-settings-jump="settingsAdvanced">Advanced</a>');
   nav.querySelectorAll('[data-settings-jump]').forEach(a => { a.onclick = e => {
     e.preventDefault();
-    const el = document.getElementById(a.dataset.settingsJump);
+    const target = a.dataset.settingsJump;
+    if (target === 'settingsAdvanced') { openSettingsAdvanced(target); return; }
+    const el = document.getElementById(target);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }; });
 }
 function renderSettingsPage() {
-  renderSettingsApp(false);
   setTimeout(buildSettingsNav, 0);
   setTimeout(buildSettingsNav, 800);
   if (!lastPlansCtx) return;
@@ -4960,31 +5276,54 @@ function renderSettingsPage() {
       <p class="muted" id="grokBotSettingsNote"></p>
   ` : '';
 
+  // The common things first: accounts, notifications, appearance. Everything
+  // else is still here, under Advanced, which stays open if it was open.
+  const advOpen = settingsAdvancedOpen || START_PARAMS.get('advanced') === '1' || !!(document.getElementById('settingsAdvanced') || {}).open;   // ?tab=settings&advanced=1 opens it from a link
   document.getElementById('settingsBody').innerHTML = `
     <div class="plan-form" style="border-top:none; padding-top:0; margin-top:0;">
-      ${settingsSourcesHtml(sources)}
+      <div class="row" style="margin-bottom:0.4rem;"><button type="button" class="btn" id="setupAgainBtn">Run setup again</button>
+        <span class="muted">A short walk through your accounts, who pays for each, and anything we could not work out.</span></div>
 
       ${accountNamesSectionHtml()}
 
-      ${seatPriceSectionHtml()}
-
-      ${opencodeBackendsSectionHtml()}
+      <div id="settingsNotifTop"></div>
 
       ${themeSectionHtml()}
 
-      ${showClaude ? liveUsageSectionHtml(liveUsageSetup) : ''}
+      <details class="settings-advanced" id="settingsAdvanced"${advOpen ? ' open' : ''}>
+        <summary>Advanced <span class="muted" style="font-weight:400;">prices, OpenCode backends, sources and optional extras</span></summary>
 
-      ${manualHtml}
+        ${settingsSourcesHtml(sources)}
 
-      ${openaiHtml}
+        ${seatPriceSectionHtml()}
 
-      ${grokHtml}
+        ${opencodeBackendsSectionHtml()}
 
-      ${grokBotHtml}
+        ${showClaude ? liveUsageSectionHtml(liveUsageSetup) : ''}
 
-      ${aboutSectionHtml()}
+        ${manualHtml}
+
+        ${openaiHtml}
+
+        ${grokHtml}
+
+        ${grokBotHtml}
+
+        ${aboutSectionHtml()}
+
+        <div id="settingsApp"></div>
+      </details>
     </div>
   `;
+  renderSettingsApp(true);
+  const adv = document.getElementById('settingsAdvanced');
+  if (adv) adv.addEventListener('toggle', () => { settingsAdvancedOpen = adv.open; buildSettingsNav(); });
+  const againBtn = document.getElementById('setupAgainBtn');
+  if (againBtn) againBtn.onclick = () => wizardOpen(0);
+  document.querySelectorAll('#settingsBody [data-open-advanced]').forEach(a => { a.onclick = e => {
+    e.preventDefault();
+    openSettingsAdvanced(a.dataset.openAdvanced);
+  }; });
 
   const liveEnableBtn = document.getElementById('liveUsageEnableBtn');
   if (liveEnableBtn) liveEnableBtn.onclick = enableLiveUsage;
@@ -6683,7 +7022,7 @@ function collapsePlanRows(box) {
       const flag = document.createElement('div');
       flag.className = 'plan-row-flag';
       flag.innerHTML = `<button type="button" class="text-btn" data-goto-settings>${n} backend${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you to choose who pays. Choose in Settings ›</button>`;
-      flag.querySelector('button').onclick = () => { setTab('settings'); setTimeout(() => { const el = document.querySelector('[data-oc-provider]'); if (el) el.scrollIntoView({ block: 'center' }); }, 300); };
+      flag.querySelector('button').onclick = () => { setTab('settings'); openSettingsAdvanced(); setTimeout(() => { const el = document.querySelector('[data-oc-provider]'); if (el) el.scrollIntoView({ block: 'center' }); }, 300); };
       row.appendChild(flag);
     }
     row.appendChild(detail);

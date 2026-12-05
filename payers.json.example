@@ -1,0 +1,10 @@
+{
+  "_readme": "Written by Settings (Account names and who pays); you can also edit it by hand. accounts maps an id to personal or work; an account with no entry is auto and follows its plan (a Claude Team or Enterprise seat is work, Pro or Max is personal). payAsYouGo is who pays for usage billed per token to an API key (an OpenCode backend set to pay as you go or cloud billing): personal or work, left out when not set. workName is an optional name for the work side, shown back to you. Ids: a Claude account id, a tool name (codex, grok-cli, opencode), grok-bot:<accountId>, or opencode:<provider id>. Order: the account's own entry, then payAsYouGo, then the plan, else not set. OpenCode records the provider id, not the key, so two keys for one provider need two provider entries in the opencode config (for example openai and openai-work). Do not put a real account id into this example.",
+  "workName": "Example Co",
+  "payAsYouGo": "work",
+  "accounts": {
+    "00000000-0000-4000-8000-000000000000": "work",
+    "codex": "personal",
+    "opencode:openai-work": "work"
+  }
+}
