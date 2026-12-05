@@ -95,6 +95,20 @@ class FileTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 payers.validate_body(bad)
 
+    def test_pipe_in_account_key_round_trips(self):
+        # Grok Bot Google sign-in uses an Auth0-style subject with '|'.
+        key = "grok-bot:google-oauth2|user_01KHHG4A8KXQ7M4XYFSPREVH6R"
+        ch = payers.validate_body({"accounts": {key: "personal"}})
+        self.assertEqual(ch, {"accounts": {key: "personal"}})
+        payers.save(payers.merged({}, ch))
+        loaded = payers.load()
+        self.assertEqual(loaded["accounts"][key], "personal")
+        self.assertEqual(payers.normalise(loaded)["accounts"][key], "personal")
+        self.assertEqual(payers.normalise({"accounts": {key: "work"}})["accounts"][key], "work")
+        # The '..' guard and other rejected keys still fail.
+        with self.assertRaises(ValueError):
+            payers.validate_body({"accounts": {"grok-bot:../x": "personal"}})
+
     def test_example_file_is_valid(self):
         loaded = payers.load(os.path.join(ROOT, "payers.json.example"))
         self.assertTrue(loaded["accounts"])

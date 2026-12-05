@@ -47,7 +47,7 @@ AUTO = "auto"
 PAYG_KINDS = ("payg", "cloud")  # OpenCode backend billing kinds that are per-token API billing
 MAX_KEYS = 500
 MAX_WORK_NAME = 40
-_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/+\-]{0,160}$")
+_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/|+\-]{0,160}$")
 
 # organizationType (Claude) and plan ids (plan_detection) -> payer
 ORG_PAYER = {"claude_team": "work", "claude_enterprise": "work",

@@ -26,7 +26,7 @@ import plan_history
 import plan_prices
 
 PATH = data_dir.path("seat-prices.json")
-_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@+\-]{0,120}$")
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@|+\-]{0,120}$")
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 MAX_AMOUNT = 100000
 
