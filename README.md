@@ -381,7 +381,9 @@ your employer's) cannot be told apart. To separate them, give the second key its
 provider entry in the opencode config, for example `openai-work` alongside `openai`
 (`"openai-work": {"npm": "@ai-sdk/openai", "options": {"apiKey": "{env:WORK_OPENAI_API_KEY}"}, ...}`),
 and use that entry in the other terminal. Its usage then appears as its own backend, **OpenCode:
-openai-work**, with its own Who pays choice. Usage already recorded under a single provider id
+openai-work**, with its own Who pays choice. A provider entry that is not one of OpenCode's built-in ids
+is shown as "billing not known": in Settings > OpenCode backends choose Pay as you go for it (the
+pay-as-you-go default then applies), or set its Who pays directly. Usage already recorded under a single provider id
 before you do this cannot be split afterwards, and project folders play no part: the same project
 can be worked on with either key.
 
