@@ -198,14 +198,14 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(r["previous"]["totals"]["cost"], 15.0)
 
     def test_payer(self):
-        pm = {"u-work": "company", "u-me": "me", "grok": "me", "opencode:gw": "company"}
+        pm = {"u-work": "work", "u-me": "personal", "grok": "personal", "opencode:gw": "work"}
         r = self.q(period="last_month", group_by=["payer"], payer_map=pm)
         by = {x["payer"]: x for x in r["rows"]}
-        self.assertEqual(by["company"]["cost"], 29.0 + 3.0)   # work + the gateway backend
-        self.assertEqual(by["me"]["cost"], 2.0 + 1.0)         # personal + grok cli via its alias
+        self.assertEqual(by["work"]["cost"], 29.0 + 3.0)   # work + the gateway backend
+        self.assertEqual(by["personal"]["cost"], 2.0 + 1.0)         # personal + grok cli via its alias
         self.assertEqual(by["unlabelled"]["cost"], 3.0 + 3.0 + 1.0)  # codex, bedrock, unattributed
         # Work's 3 Nov usage had no plan readings that week, so it is not known.
-        self.assertEqual((by["company"]["covered"], by["company"]["unknown"]), (12.0, 20.0))
+        self.assertEqual((by["work"]["covered"], by["work"]["unknown"]), (12.0, 20.0))
 
     def test_limit_and_notes(self):
         r = self.q(period="last_month", group_by=["model"], limit=1)
@@ -226,11 +226,11 @@ class SeatTests(unittest.TestCase):
         p = payload()
         p["maxUsage"] = [{"accountUuid": "u-work", "label": "Work"}]
         p["seatPrices"] = {"u-work": {"amount": 30.0, "currency": "USD"}}
-        s = query.seats(p, D(2026, 11, 1), D(2026, 12, 5), today=D(2026, 12, 5), payer_map={"u-work": "company"})
+        s = query.seats(p, D(2026, 11, 1), D(2026, 12, 5), today=D(2026, 12, 5), payer_map={"u-work": "work"})
         row = next(r for r in s["rows"] if r["key"] == "u-work")
         self.assertEqual(len(row["months"]), 2)
         self.assertEqual(row["seatForPeriod"], 60.0)  # Nov whole month + Dec to date counts as the month
-        self.assertEqual(s["byPayer"], {"company": {"USD": 60.0}})
+        self.assertEqual(s["byPayer"], {"work": {"USD": 60.0}})
 
 
 class PlansTests(unittest.TestCase):

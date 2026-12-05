@@ -140,8 +140,8 @@ TOOLS = [
      }, "additionalProperties": False},
      "annotations": _RO},
     {"name": "spend_by_payer",
-     "title": "Cost to me vs company",
-     "description": "Usage value, real vs covered spend and seat fees split by who pays (me / company / unlabelled), with the accounts behind each.",
+     "title": "Personal vs work cost",
+     "description": "Usage value, real vs covered spend and seat fees split by who pays (personal / work / unlabelled), with the accounts behind each. `workName` is the name the user gave the work side in Settings, if any.",
      "inputSchema": {"type": "object", "properties": dict(_RANGE_PROPS), "additionalProperties": False},
      "annotations": _RO},
     {"name": "plans",
@@ -268,8 +268,8 @@ class Tools:
             r["seatFees"] = out["seats"]["byPayer"].get(r["payer"], {})
         out["howToRead"] = ("Cost to a payer = their real spend (usage outside any plan, at list prices) "
                             "plus their seat fees. Covered usage is already paid for by a seat. Who pays follows the "
-                            "Settings rule: the account's own setting, then the pay-as-you-go default (API-key usage), "
-                            "then plan data (Team/Enterprise seat = company, Pro/Max = me), else unlabelled. "
+                            "Settings rule: the account's own setting, then the pay-as-you-go choice (API-key usage), "
+                            "then plan data (Team/Enterprise seat = work, Pro/Max = personal), else unlabelled. "
                             "`basis` shows which rule decided each account. Past usage under one OpenCode provider id "
                             "cannot be split between two keys; give the second key its own named provider in the "
                             "opencode config.")
@@ -281,6 +281,7 @@ class Tools:
         for r in out["seats"]["rows"]:
             basis.setdefault(r["key"], {"label": r["label"], "payer": r["payer"], "rule": r["payerRule"] or "none (unlabelled)"})
         out["basis"] = basis
+        out["workName"] = rules.work_name
         out["meta"] = self._meta(payload)
         return out
 
@@ -367,7 +368,7 @@ class McpServer:
                           "serverInfo": {"name": SERVER_NAME, "title": "Agentic Spend", "version": app_version.VERSION},
                           "instructions": ("Read-only usage and cost for AI coding tools on this machine. "
                                            "Start with `dimensions` to see what exists, use `query` for anything "
-                                           "specific, `spend_by_payer` for me vs company. Costs are API-equivalent "
+                                           "specific, `spend_by_payer` for personal vs work. Costs are API-equivalent "
                                            "list values in USD; seat fees are in their own currency.")}
             elif method == "ping":
                 result = {}

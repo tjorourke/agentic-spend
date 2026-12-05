@@ -352,44 +352,45 @@ server running. Re-running install reloads it with new options. macOS only; on L
 The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a JSON-RPC body
 (`Content-Type: application/json`); anything else is a 401.
 
-### Who pays
+### Who pays (Personal or Work)
 
-Set it in **Settings > Account names and who pays**, the one place you name your accounts. Each
-account row (Claude accounts, Grok Bot accounts) and each OpenCode backend row has a **Me /
-Company / Auto** choice, and there is one **pay-as-you-go default** (me, company or unlabelled) for
-usage billed per token to an API key. `spend_by_payer`, and `query` grouped or filtered by `payer`,
-use it to split spend into cost to you and cost to the company: real spend plus seat fees.
+Set it in **Settings > Account names and who pays**, the same place you name your accounts. Each
+account row has a **Personal / Work** toggle. It shows **auto** when the choice was read from the
+account's plan, and clicking a side sets it for good (**use auto** puts it back). One line sets how
+**pay-as-you-go usage (API keys)** counts, and you can type an optional **name for work**, which is
+saved and shown back to you. `spend_by_payer`, and `query` grouped or filtered by `payer`, split
+spend into personal and work: real spend plus seat fees.
 
-Each account is decided by the first rule that applies:
+An account is decided by the first rule that applies:
 
-1. **The account's own setting** (Me or Company).
-2. **The pay-as-you-go default**, for an OpenCode backend billed per token (pay as you go or
-   cloud account billing). Subscription seats are not affected.
-3. **Plan data** (what Auto means): a Claude Team or Enterprise seat is the company's, a Pro or
-   Max subscription is yours (from the account's `organizationType`); Codex Free, Go and Plus are
-   yours, Enterprise and Edu the company's; Grok follows Grok Bot's team-seat flag; an OpenCode
-   backend you set to "paid by someone else" is the company's.
-4. **Unlabelled.** Nothing is guessed. Account names are free text and are never read.
+1. **The toggle you set** on its row.
+2. **The pay-as-you-go line**, for an OpenCode backend billed per token (pay as you go or cloud
+   account billing). Subscription seats are not affected.
+3. **Auto, from the plan**: a Claude Team or Enterprise seat is work, a Pro or Max subscription is
+   personal (from the account's `organizationType`); Codex Free, Go and Plus are personal, Enterprise
+   and Edu work; Grok follows Grok Bot's team-seat flag; an OpenCode backend you set to "paid by
+   someone else" is work.
+4. **Not set** (`unlabelled`). Nothing is guessed, and account names are never read.
 
 `spend_by_payer` returns a `basis` for every account, naming the rule that decided it
-(`setting: <id>`, `pay-as-you-go default`, `plan: <evidence>`, or none). Settings show the same
-text under each Auto choice.
+(`setting: <id>`, `pay-as-you-go choice`, `plan: <evidence>`, or none), and the `workName` you typed.
 
 **Two keys for the same provider.** OpenCode records which provider a request went to, not which
-key it used, so two keys under one provider id (for example two OpenAI keys, one yours and one
-your employer's) cannot be told apart. To separate them, give the second key its own named
-provider entry in the opencode config, for example `openai-work` alongside `openai`
+key it used, so two keys under one provider id (for example two OpenAI keys, one personal and one
+for work) cannot be told apart. To separate them, give the second key its own named provider
+entry in the opencode config, for example `openai-work` alongside `openai`
 (`"openai-work": {"npm": "@ai-sdk/openai", "options": {"apiKey": "{env:WORK_OPENAI_API_KEY}"}, ...}`),
 and use that entry in the other terminal. Its usage then appears as its own backend, **OpenCode:
-openai-work**, with its own Who pays choice. A provider entry that is not one of OpenCode's built-in ids
-is shown as "billing not known": in Settings > OpenCode backends choose Pay as you go for it (the
-pay-as-you-go default then applies), or set its Who pays directly. Usage already recorded under a single provider id
-before you do this cannot be split afterwards, and project folders play no part: the same project
-can be worked on with either key.
+openai-work**, with its own Personal / Work toggle. A provider entry that is not one of OpenCode's
+built-in ids is shown as "billing not known": in Settings > OpenCode backends choose Pay as you go
+for it (the pay-as-you-go line then applies), or set its toggle directly. Usage already recorded
+under a single provider id before you do this cannot be split afterwards, and project folders play
+no part: the same project can be worked on with either key.
 
 The choices are saved in `payers.json` in the data directory (see `payers.json.example`), written
 only by Settings through `POST /api/settings` (section `payers`); `GET /api/payers` reads them with
-the resolved result and rule for each account. The MCP tools only read the file.
+the result and rule for each account. Older files that say `me` and `company` still work. The MCP
+tools only read the file.
 
 ## Version 1.8.12
 

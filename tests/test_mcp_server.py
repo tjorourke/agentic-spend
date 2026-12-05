@@ -35,7 +35,7 @@ def rpc(server, method, params=None, id_=1):
 
 class ProtocolTests(unittest.TestCase):
     def setUp(self):
-        self.s = mcp_server.McpServer(tools({"u-work": "company"}))
+        self.s = mcp_server.McpServer(tools({"u-work": "work"}))
 
     def test_initialize_negotiates_version(self):
         r = rpc(self.s, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {}})["result"]
@@ -74,7 +74,7 @@ class ProtocolTests(unittest.TestCase):
         sc = r["structuredContent"]
         self.assertEqual(json.loads(r["content"][0]["text"])["totals"], sc["totals"])
         self.assertEqual(sc["totals"]["cost"], 42.0)
-        self.assertIn("company", {x["payer"] for x in sc["rows"]})
+        self.assertIn("work", {x["payer"] for x in sc["rows"]})
         self.assertIn("delta", sc)
 
     def test_bad_arguments_are_tool_errors(self):
@@ -91,9 +91,9 @@ class ProtocolTests(unittest.TestCase):
         cp = self.call("compare_periods", {"unit": "month", "compare_mode": "full_previous", "group_by": ["tool"]})["structuredContent"]
         self.assertEqual(cp["previous"]["totals"]["cost"], 42.0)
         pay = self.call("spend_by_payer", {"period": "last_month"})["structuredContent"]
-        company = next(r for r in pay["rows"] if r["payer"] == "company")
-        self.assertEqual(company["cost"], 29.0)
-        self.assertEqual(company["accounts"][0]["account"], "u-work")
+        work = next(r for r in pay["rows"] if r["payer"] == "work")
+        self.assertEqual(work["cost"], 29.0)
+        self.assertEqual(work["accounts"][0]["account"], "u-work")
         self.assertIn("seats", pay)
         pl = self.call("plans", {"date": "2026-11-20"})["structuredContent"]
         self.assertEqual(pl["date"], "2026-11-20")
@@ -101,7 +101,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(dm["dateSpan"]["first"], "2026-11-03")
         self.assertIn("claude", [t["id"] for t in dm["tools"]])
         work = next(a for a in dm["accounts"] if a["id"] == "u-work")
-        self.assertEqual(work["payer"], "company")
+        self.assertEqual(work["payer"], "work")
 
     def _payer_tools(self, p, settings):
         return mcp_server.McpServer(mcp_server.Tools(source=lambda: p, payer_map=lambda: settings, today=T,
@@ -120,23 +120,23 @@ class ProtocolTests(unittest.TestCase):
         # nothing set: plan data decides the seats, pay-as-you-go stays unlabelled
         out = self._by_payer(self._payer_tools(p, {}))
         by = {r["payer"]: r for r in out["rows"]}
-        self.assertEqual(by["company"]["cost"], 29.0)
-        self.assertEqual([a["account"] for a in by["company"]["accounts"]], ["u-work"])
+        self.assertEqual(by["work"]["cost"], 29.0)
+        self.assertEqual([a["account"] for a in by["work"]["accounts"]], ["u-work"])
         self.assertEqual(out["basis"]["u-work"]["rule"], "plan: organizationType=claude_team")
         self.assertEqual(out["basis"]["opencode:bedrock"], {"label": "OpenCode: Amazon Bedrock", "payer": "unlabelled",
                                                            "rule": "none (unlabelled)"})
-        # a pay-as-you-go default: company; an account's own setting wins over it
-        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "company"}))
-        self.assertEqual(out["basis"]["opencode:bedrock"]["payer"], "company")
-        self.assertEqual(out["basis"]["opencode:bedrock"]["rule"], "pay-as-you-go default")
+        # a pay-as-you-go choice: work; an account's own setting wins over it
+        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "work"}))
+        self.assertEqual(out["basis"]["opencode:bedrock"]["payer"], "work")
+        self.assertEqual(out["basis"]["opencode:bedrock"]["rule"], "pay-as-you-go choice")
         self.assertEqual(out["basis"]["u-work"]["rule"], "plan: organizationType=claude_team")  # seats unaffected
-        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "company", "accounts": {"opencode:bedrock": "me", "u-work": "me"}}))
-        self.assertEqual(out["basis"]["opencode:bedrock"], {"label": "OpenCode: Amazon Bedrock", "payer": "me",
+        out = self._by_payer(self._payer_tools(p, {"payAsYouGo": "work", "accounts": {"opencode:bedrock": "personal", "u-work": "personal"}}))
+        self.assertEqual(out["basis"]["opencode:bedrock"], {"label": "OpenCode: Amazon Bedrock", "payer": "personal",
                                                            "rule": "setting: opencode:bedrock"})
         self.assertEqual(out["basis"]["u-work"]["rule"], "setting: u-work")
-        self.assertNotIn("company", {r["payer"] for r in out["rows"]})
+        self.assertNotIn("work", {r["payer"] for r in out["rows"]})
         # the legacy flat form still reads as account settings
-        out = self._by_payer(self._payer_tools(p, {"u-work": "me"}))
+        out = self._by_payer(self._payer_tools(p, {"u-work": "personal"}))
         self.assertEqual(out["basis"]["u-work"]["rule"], "setting: u-work")
 
     def test_server_down_is_a_tool_error(self):
@@ -159,7 +159,7 @@ class ReadOnlyTests(unittest.TestCase):
     def test_tools_write_nothing(self):
         d = tempfile.mkdtemp()
         try:
-            for name, body in (("plans.json", "{}"), ("payers.json", '{"codex": "me"}'), ("notifications.json", "{}")):
+            for name, body in (("plans.json", "{}"), ("payers.json", '{"codex": "personal"}'), ("notifications.json", "{}")):
                 with open(os.path.join(d, name), "w") as f:
                     f.write(body)
             def snap():

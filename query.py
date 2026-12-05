@@ -47,7 +47,7 @@ CAVEATS = [
     "tokens = input + output, cache excluded",
     "account: per signed-in account for Claude Code, per backend for OpenCode, one per tool otherwise",
     "project is recorded only by Claude Code",
-    "payer follows the Settings rule: the account's own setting, then the pay-as-you-go default (API-key usage), then plan data (Team/Enterprise seat = company, Pro/Max = me), else unlabelled; payerRule says which",
+    "payer follows the Settings rule: the account's own setting, then the pay-as-you-go choice (API-key usage), then plan data (Team/Enterprise seat = work, Pro/Max = personal), else unlabelled; payerRule says which",
 ]
 
 

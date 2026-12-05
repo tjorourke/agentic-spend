@@ -1312,10 +1312,11 @@ def payers_payload():
     resolved = {}
     for k in sorted(keys):
         payer, rule = rules.explain([k])
-        resolved[k] = {"payer": payer, "rule": rule, "payAsYouGo": k in rules.payg}
-    return {"ok": True, "payAsYouGo": saved["payAsYouGo"], "accounts": saved["accounts"],
-            "resolved": resolved, "values": list(payers.VALUES)}
-
+        auto, auto_rule = rules.explain([k], ignore_setting=True)
+        resolved[k] = {"payer": payer, "rule": rule, "auto": auto, "autoRule": auto_rule,
+                       "payAsYouGo": k in rules.payg}
+    return {"ok": True, "payAsYouGo": saved["payAsYouGo"], "workName": saved["workName"],
+            "accounts": saved["accounts"], "resolved": resolved, "values": list(payers.VALUES)}
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
