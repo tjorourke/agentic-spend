@@ -332,6 +332,26 @@ agentic-spend mcp --token-path       # create the token if needed and print wher
   front, for example `tailscale serve --bg --https=8443 http://127.0.0.1:8788` (tailnet only; do not
   use Funnel, which makes it public).
 
+### Keep it running (macOS)
+
+```bash
+agentic-spend mcp --install-agent            # start at login, restart if it stops (port 8788)
+agentic-spend mcp --install-agent --port 8797
+agentic-spend mcp --agent-status             # installed / loaded / pid
+agentic-spend mcp --uninstall-agent
+```
+
+A per-user LaunchAgent (`com.agenticspend.mcp`, `RunAtLoad` and `KeepAlive`) runs
+`agentic-spend mcp --http --port N`, using the Homebrew launcher when installed through brew
+(so it survives `brew upgrade`), else this folder's `mcp_server.py`. The plist holds no token: the
+server reads it from `mcp-token` in the data directory (created with mode 0600 on install). Logs go
+to `.mcp-agent.log` there. It is separate from `agentic-spend login on`, which keeps the dashboard
+server running. Re-running install reloads it with new options. macOS only; on Linux run
+`agentic-spend mcp --http` under your own service manager.
+
+The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a JSON-RPC body
+(`Content-Type: application/json`); anything else is a 401.
+
 ### Who pays
 
 Settings > **Who pays** marks each Claude account, tool, Grok Bot account and OpenCode backend as

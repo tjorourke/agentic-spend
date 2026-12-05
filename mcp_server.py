@@ -518,7 +518,24 @@ def main(argv=None):
     ap.add_argument("--allow-origin", action="append", default=[], help="extra allowed Origin (repeatable)")
     ap.add_argument("--usage-url", help="dashboard server URL (default http://127.0.0.1:$AGENTIC_SPEND_PORT)")
     ap.add_argument("--token-path", action="store_true", help="create the token if needed and print its path (not the token)")
+    ap.add_argument("--install-agent", action="store_true",
+                    help="macOS: start the HTTP server at login and restart it if it stops (a LaunchAgent)")
+    ap.add_argument("--uninstall-agent", action="store_true", help="macOS: remove that LaunchAgent")
+    ap.add_argument("--agent-status", action="store_true", help="macOS: show whether the LaunchAgent is loaded and running")
     a = ap.parse_args(argv)
+    if a.install_agent or a.uninstall_agent or a.agent_status:
+        import mcp_agent
+        try:
+            if a.install_agent:
+                st = mcp_agent.install(port=a.port, token_file=a.token_file)
+            elif a.uninstall_agent:
+                st = mcp_agent.uninstall()
+            else:
+                st = mcp_agent.status()
+        except (RuntimeError, ValueError) as e:
+            raise SystemExit("agentic-spend mcp: %s" % e)
+        print(json.dumps(st, indent=2))
+        return 0
     if a.token_path:
         load_or_create_token(a.token_file)
         print(token_path(a.token_file))

@@ -74,7 +74,8 @@ class AgenticSpend < Formula
         echo "  login      on, off or status: start the server at login"
         echo "             (a LaunchAgent on macOS, a systemd user service on Linux)"
         echo "  mcp        read-only MCP server: stdio, or --http [--port N] on 127.0.0.1"
-        echo "             with a bearer token (agentic-spend mcp --help)"
+        echo "             with a bearer token; --install-agent keeps it running (macOS)"
+        echo "             (agentic-spend mcp --help)"
       }
       cmd="${1:-start}"
       case "$cmd" in
@@ -166,7 +167,7 @@ class AgenticSpend < Formula
                  grokbot_usage source_detection insights notify digest login_item ccusage_bin
                  ccusage_sources seat_prices pacing model_mix plan_prices plan_detection plan_history pricing_region
                  opencode_backends desktop_sources allowance_history usage_archive platform_info
-                 claude_dirs statusline_multi session_days app_version payers query mcp_server]
+                 claude_dirs statusline_multi session_days app_version payers query mcp_server mcp_agent]
     system "python3", "-c",
            "import sys; sys.path.insert(0, '#{libexec}'); import #{modules.join(", ")}"
     assert_match "usage: agentic-spend", shell_output("#{bin}/agentic-spend --help")
