@@ -33,6 +33,7 @@ import insights
 import login_item
 import notify
 import payers
+import setup_wizard
 import provider_usage
 import source_detection
 import statusline_multi as statusline_setup  # statusline_setup, for every Claude config directory
@@ -1116,7 +1117,7 @@ def apply_settings(body, cached=None):
     if not isinstance(body, dict):
         raise ValueError("JSON object required")
     known = {"labels", "pricingRegion", "seatPrices", "plan", "opencodeProviders",
-             "notifications", "login", "openaiKey", "payers"}
+             "notifications", "login", "openaiKey", "payers", "wizard"}
     extra = set(body) - known
     if extra:
         raise ValueError("unknown settings: " + ", ".join(sorted(extra)))
@@ -1201,6 +1202,10 @@ def apply_settings(body, cached=None):
     if "payers" in body:
         payer_changes = check("Who pays", lambda: payers.validate_body(body["payers"]))
 
+    wizard_changes = None
+    if "wizard" in body:
+        wizard_changes = check("Setup", lambda: setup_wizard.validate_body(body["wizard"]))
+
     login = None
     if "login" in body:
         if not isinstance(body["login"], bool):
@@ -1256,6 +1261,12 @@ def apply_settings(body, cached=None):
         if openai_key:
             provider_usage.save_provider_key("openai", openai_key)
             saved.append("OpenAI key")
+        if wizard_changes:
+            current_w = setup_wizard.load()
+            updated_w = setup_wizard.merged(current_w, wizard_changes)
+            if updated_w != current_w:
+                setup_wizard.save(updated_w)
+                saved.append("setup")
         if payer_changes:
             current = payers.load()
             updated = payers.merged(current, payer_changes)
@@ -1289,7 +1300,8 @@ def apply_settings(body, cached=None):
 
     return {"ok": True, "saved": saved, "warnings": warnings,
             "notifications": notify.load_settings(), "login": login_status,
-            "opencodeProviders": opencode_backends.load_overrides(), "payers": payers_payload()}
+            "opencodeProviders": opencode_backends.load_overrides(), "payers": payers_payload(),
+            "wizardDone": setup_wizard.load()["done"]}
 
 
 def payers_payload():
@@ -1316,7 +1328,8 @@ def payers_payload():
         resolved[k] = {"payer": payer, "rule": rule, "auto": auto, "autoRule": auto_rule,
                        "payAsYouGo": k in rules.payg}
     return {"ok": True, "payAsYouGo": saved["payAsYouGo"], "workName": saved["workName"],
-            "accounts": saved["accounts"], "resolved": resolved, "values": list(payers.VALUES)}
+            "accounts": saved["accounts"], "resolved": resolved, "values": list(payers.VALUES),
+            "wizard": setup_wizard.state()}
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):

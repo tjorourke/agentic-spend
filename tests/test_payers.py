@@ -258,7 +258,7 @@ class DashboardStaticTests(unittest.TestCase):
 
     def test_no_company_or_person_names_in_the_new_ui(self):
         a = self.html.index("// Who pays: a Personal / Work toggle")
-        b = self.html.index("function accountNamesSectionHtml")
+        b = self.html.index("// First-run setup.")
         block = self.html[a:b].lower()
         for word in ("solo", "company", "tom", "orourke"):
             self.assertNotIn(word, block.replace("custom", "").replace("tomorrow", ""))

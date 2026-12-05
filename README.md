@@ -352,6 +352,12 @@ server running. Re-running install reloads it with new options. macOS only; on L
 The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a JSON-RPC body
 (`Content-Type: application/json`); anything else is a 401.
 
+### First-run setup and the Settings page
+
+The first time you open the dashboard on a machine where nothing has been chosen yet, a short setup opens by itself: what was found, who pays for each account (Personal or Work), and, only if there is something we could not work out (a seat price, how a backend is billed), those gaps. You can skip it, and **Settings > Run setup again** opens it any time. It saves through the same settings as the Settings page; the only new file is `wizard.json` (`{"done": ..., "skipped": ...}`).
+
+Settings shows the common things first: accounts and who pays, notifications, appearance. Everything else (prices, OpenCode backends, sources, optional keys, start at login) is under **Advanced**, closed until you open it. `?tab=settings&advanced=1` opens it from a link.
+
 ### Who pays (Personal or Work)
 
 Set it in **Settings > Account names and who pays**, the same place you name your accounts. Each
