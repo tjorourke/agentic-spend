@@ -262,7 +262,7 @@ class DashboardStaticTests(unittest.TestCase):
             self.html = f.read()
 
     def test_toggle_on_account_rows_and_one_pay_as_you_go_line(self):
-        self.assertIn("Account names and who pays", self.html)
+        self.assertIn("Accounts and who pays", self.html)
         self.assertIn("payerCellHtml(a.accountUuid", self.html)
         self.assertIn("payerCellHtml('opencode:' + p.provider", self.html)
         self.assertIn("payerSettingsLinesHtml()", self.html)

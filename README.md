@@ -356,7 +356,9 @@ The server expects exactly `Authorization: Bearer <token>` on `POST /mcp` with a
 
 The first time you open the dashboard on a machine where nothing has been chosen yet, a short setup opens by itself: what was found, who pays for each account (Personal or Work), and, only if there is something we could not work out (a seat price, how a backend is billed), those gaps. You can skip it, and **Settings > Run setup again** opens it any time. It saves through the same settings as the Settings page; the only new file is `wizard.json` (`{"done": ..., "skipped": ...}`).
 
-Settings shows the common things first: accounts and who pays, notifications, appearance. Everything else (prices, OpenCode backends, sources, optional keys, start at login) is under **Advanced**, closed until you open it. `?tab=settings&advanced=1` opens it from a link.
+Settings is four plain sections: **Accounts and who pays** (open when you arrive), **Notifications and appearance**, **Prices and plans**, and **Advanced** (sources, OpenCode backends, optional keys, the manual note, Grok billing, About). The last three are closed until you open them; `?tab=settings&advanced=1` opens Advanced from a link.
+
+Every account asks "Who pays for this account?" with a Personal and a Work button. An account you have not chosen for is outlined and says what it counts as until you pick, and the Overview shows "N accounts need a payer" until every account has a choice. There is no Save button: a choice saves when you click it, a name or price when you leave the box, and a short "Saved" (or the reason it failed) appears beside the row. The manual note and the OpenAI Admin key are several fields each, so they keep their own Save note and Save key buttons.
 
 ### Who pays (Personal or Work)
 
