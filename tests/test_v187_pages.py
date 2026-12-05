@@ -145,7 +145,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_settings_static_parts(self):
         s = page()
-        self.assertIn('id="settingsNav"', s)
+        self.assertNotIn('id="settingsNav"', s)   # 1.8.16: the row of section links is gone
         self.assertIn("No data yet: ", s)
         self.assertIn("Plan from your manual note: ", s)
         self.assertIn("(billing)", s)
