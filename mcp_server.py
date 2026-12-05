@@ -452,11 +452,24 @@ def make_handler(server, token, allowed_origins=()):
                 self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
             if body:
                 self.wfile.write(body)
+
+        def _read_body(self):
+            """The request body, always consumed (up to MAX_BODY) so a refused
+            request cannot leave bytes on a kept-alive connection to be misread
+            as the next request. None when it is missing or too large; the
+            connection is then closed after the reply."""
+            raw_len = self.headers.get("Content-Length") or "0"
+            if not raw_len.isdigit() or int(raw_len) > MAX_BODY:
+                self.close_connection = True
+                return None
+            return self.rfile.read(int(raw_len)) if int(raw_len) else b""
 
         def _authorised(self):
             got = (self.headers.get("Authorization") or "").strip().encode()
@@ -478,20 +491,21 @@ def make_handler(server, token, allowed_origins=()):
             return True
 
         def do_POST(self):
+            body = self._read_body()
             if not self._authorised() or not self._path_ok():
                 return
-            raw_len = self.headers.get("Content-Length") or ""
-            if not raw_len.isdigit() or int(raw_len) > MAX_BODY:
-                self._send(413 if raw_len.isdigit() else 411, {"error": "body missing or too large"})
+            if body is None:
+                self._send(413 if (self.headers.get("Content-Length") or "").isdigit() else 411,
+                           {"error": "body missing or too large"})
                 return
-            text = self.rfile.read(int(raw_len)).decode("utf-8", "replace")
-            resp = server.handle_text(text)
+            resp = server.handle_text(body.decode("utf-8", "replace"))
             if resp is None:
                 self._send(202)
             else:
                 self._send(200, resp)
 
         def do_GET(self):
+            self._read_body()
             if not self._authorised() or not self._path_ok():
                 return
             self._send(405, {"error": "use POST"}, {"Allow": "POST"})

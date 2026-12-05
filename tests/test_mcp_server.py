@@ -218,6 +218,52 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.req(body=body, headers={"Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.req(body=body, headers={"Origin": "http://localhost:3000"})[0], 200)
 
+    def test_refused_request_does_not_poison_the_connection(self):
+        # A 401 used to leave the unread body on a kept-alive connection, so the
+        # next request on it came back 501 (seen through `tailscale serve`).
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        try:
+            for _ in range(3):
+                c.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json"})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 401)
+                c.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json",
+                                                              "Authorization": "Bearer wrong"})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 401)
+                c.request("POST", "/mcp", body=body, headers={"Content-Type": "application/json",
+                                                              "Authorization": "Bearer " + self.TOKEN})
+                r = c.getresponse()
+                self.assertEqual(r.status, 200)
+                self.assertEqual(len(json.loads(r.read())["result"]["tools"]), 6)
+            c.request("POST", "/nope", body=body, headers={"Authorization": "Bearer " + self.TOKEN})
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 404)
+            c.request("POST", "/mcp", body=body, headers={"Authorization": "Bearer " + self.TOKEN})
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 200)
+        finally:
+            c.close()
+
+    def test_oversize_body_refused_and_connection_closed(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.putrequest("POST", "/mcp")
+            c.putheader("Authorization", "Bearer " + self.TOKEN)
+            c.putheader("Content-Length", str(mcp_server.MAX_BODY + 1))
+            c.endheaders()
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 413)
+            self.assertEqual(r.getheader("Connection"), "close")
+        finally:
+            c.close()
+
     def test_tool_call_over_http(self):
         st, j, _ = self.req(body={"jsonrpc": "2.0", "id": 7, "method": "tools/call",
                                   "params": {"name": "query", "arguments": {"period": "last_month"}}})
