@@ -85,6 +85,45 @@ def _source_estimate(source, payload, start, end):
     return total
 
 
+def source_status(source, payload, peaks, plan_known=None, has_grok_cli=None):
+    """How one source's usage counts, as (status, peak): the per-source rule
+    week_spend applies, shared with query.py so both count spend the same way.
+
+    status is one of "skip" (counted elsewhere: Grok Bot, or the Grok manual
+    note when Grok CLI is present), "split" (OpenCode, per backend), "covered",
+    "no-readings", "hit-limit" or "real". ``peaks`` is {plan key: highest
+    weekly % read during the period} (from plan_peaks)."""
+    s = source
+    if has_grok_cli is None:
+        has_grok_cli = any(x.get("kind") == "local-live" for x in payload.get("sources") or [])
+    if plan_known is None:
+        plan_known = _grok_plan_known(payload)
+    if s.get("grokBot"):
+        return "skip", None
+    if has_grok_cli and s.get("tool") == "grok" and s.get("kind") in ("manual", "none", "unofficial-live"):
+        return "skip", None
+    if s.get("kind") == "backends":
+        return "split", None
+    tool = s.get("tool")
+    plan = s.get("claudePlan") or {}
+    if tool == "claude" and not s.get("maxUsage") and plan.get("coverage") == "covered":
+        # A detected seat with no limit readings: covered, nothing to peak-check.
+        return "covered", None
+    on_plan = (tool == "claude" and s.get("maxUsage")) or (tool == "codex" and s.get("kind") == "official-live")
+    if on_plan:
+        key = "claude:" + str(s.get("id")) if tool == "claude" else "codex:primary"
+        peak = peaks.get(key)
+        if peak is None:
+            return "no-readings", None
+        if peak >= 100:
+            return "hit-limit", peak
+        return "covered", peak
+    if (s.get("kind") == "local-live" and plan_known and s.get("costKnown") is not False) \
+            or (s.get("kind") == "manual" and s.get("coveredByPlan")):
+        return "covered", None
+    return "real", None
+
+
 def week_spend(payload, start, end, peaks):
     """Real, covered and not-known spend for a finished week, from what was
     recorded during that week, never from a plan's status today.
@@ -95,7 +134,8 @@ def week_spend(payload, start, end, peaks):
     with no readings we can't tell, so both are "not known" rather than a
     guess. Grok CLI with a known plan, OpenCode backends you've marked as
     included, and manual entries marked covered keep their own rules, because
-    those are settings rather than readings. Anything else is real spend."""
+    those are settings rather than readings. Anything else is real spend.
+    The per-source rule is source_status."""
     sources = payload.get("sources") or []
     has_grok_cli = any(s.get("kind") == "local-live" for s in sources)
     plan_known = _grok_plan_known(payload)
@@ -108,46 +148,24 @@ def week_spend(payload, start, end, peaks):
                           "peakPct": round(peak, 1) if peak is not None else None})
 
     for s in sources:
-        if s.get("grokBot"):
+        status, peak = source_status(s, payload, peaks, plan_known, has_grok_cli)
+        if status == "skip":
             continue
-        if has_grok_cli and s.get("tool") == "grok" and s.get("kind") in ("manual", "none", "unofficial-live"):
-            continue
-        if s.get("kind") == "backends":
+        if status == "split":
             r, c, u = opencode_backends.real_and_covered(
                 payload.get("daily"), s.get("opencodeBackends"), lambda p: _in(p, start, end))
             real, covered, unknown = real + r, covered + c, unknown + u
             note("OpenCode", "split", r + c + u)
             continue
         estimate = _source_estimate(s, payload, start, end)
-        tool = s.get("tool")
-        label = s.get("label") or tool
-        plan = s.get("claudePlan") or {}
-        if tool == "claude" and not s.get("maxUsage") and plan.get("coverage") == "covered":
-            # A detected seat with no limit readings: covered, nothing to peak-check.
+        label = s.get("label") or s.get("tool")
+        if status == "covered":
             covered += estimate
-            note(label, "covered", estimate)
-            continue
-        on_plan = (tool == "claude" and s.get("maxUsage")) or (tool == "codex" and s.get("kind") == "official-live")
-        if on_plan:
-            key = "claude:" + str(s.get("id")) if tool == "claude" else "codex:primary"
-            peak = peaks.get(key)
-            if peak is None:
-                unknown += estimate
-                note(label, "no-readings", estimate)
-            elif peak >= 100:
-                unknown += estimate
-                note(label, "hit-limit", estimate, peak)
-            else:
-                covered += estimate
-                note(label, "covered", estimate, peak)
-            continue
-        if (s.get("kind") == "local-live" and plan_known and s.get("costKnown") is not False) \
-                or (s.get("kind") == "manual" and s.get("coveredByPlan")):
-            covered += estimate
-            note(label, "covered", estimate)
-        else:
+        elif status == "real":
             real += estimate
-            note(label, "real", estimate)
+        else:
+            unknown += estimate
+        note(label, status, estimate, peak)
     return {"real": real, "covered": covered, "unknown": unknown, "notes": notes}
 
 

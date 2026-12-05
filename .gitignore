@@ -8,6 +8,8 @@ provider-keys.json
 .statusline-backup.json
 grok-account-map.json
 grokbot-usage.json
+payers.json
+mcp-token
 
 # Server runtime
 .server.pid

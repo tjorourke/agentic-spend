@@ -300,6 +300,47 @@ brew update && brew upgrade agentic-spend
   showed US dollars from a UK Mac, and neither ChatGPT's nor OpenCode's pricing pages could
   be read as a published UK pound list, so no GBP rows are shipped for those.
 
+## Ask it anything: the MCP server (unreleased)
+
+`agentic-spend mcp` runs a read-only [MCP](https://modelcontextprotocol.io) server, so an AI
+assistant can answer any question about your usage and cost. Agentic Spend does all the maths;
+the assistant only asks.
+
+```bash
+agentic-spend mcp                    # stdio, for a local MCP client
+agentic-spend mcp --http             # streamable HTTP on http://127.0.0.1:8788/mcp
+agentic-spend mcp --http --port 8797
+agentic-spend mcp --token-path       # create the token if needed and print where it is
+```
+
+- **Read-only.** The tools take the same `/api/usage` payload the dashboard uses, from the server
+  already running on this machine (start it with `agentic-spend --no-open`), and never write
+  `plans.json`, `payers.json` or any setting.
+- **Tools.** `query` (group by day, week, month, tool, provider, account, project, model, payer or
+  status; filters; any date range or preset; compare with the previous period, like for like or the
+  whole previous month, with the change and %; optional seat fees), `summary`, `compare_periods`,
+  `spend_by_payer`, `plans` (detected plan, dated history, the plan on any date, seat fees) and
+  `dimensions` (what exists in your data).
+- **Figures.** Cost is the API-equivalent value at list prices in US dollars. Real, covered and not
+  known follow the weekly report's rules, week by week. Tokens are input + output, cache excluded
+  (cache reads and writes are reported separately). Account is known for each Claude Code account
+  and each OpenCode backend; project only for Claude Code. Seat fees stay in their own currency.
+- **HTTP needs a bearer token** on every request (`Authorization: Bearer ...`). It is read from
+  `mcp-token` in the data directory, created with a random value and mode 0600 when missing, and
+  never printed or logged. HTTP binds 127.0.0.1; a non-loopback `--host` is refused unless you add
+  `--allow-remote`. To reach it from your other machines, put a private, authenticated proxy in
+  front, for example `tailscale serve --bg --https=8443 http://127.0.0.1:8788` (tailnet only; do not
+  use Funnel, which makes it public).
+
+### Who pays
+
+Settings > **Who pays** marks each Claude account, tool, Grok Bot account and OpenCode backend as
+paid by **me** or by the **company**. Anything you leave alone stays **unlabelled**; nothing is
+assumed. An account's choice wins over its tool's. Saved in `payers.json` in the data directory
+(see `payers.json.example`) through `POST /api/settings` (section `payers`); `GET /api/payers`
+reads it. `spend_by_payer` and `query` grouped by `payer` use it to split cost to you and cost to
+the company: real spend plus seat fees.
+
 ## Version 1.8.12
 
 - **A Claude seat is found with no setup.** A Claude account with spend but no plan-limit

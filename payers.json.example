@@ -1,0 +1,6 @@
+{
+  "_readme": "Optional. Who pays for each account or tool: \"me\" or \"company\". Anything not listed shows as unlabelled. Keys are ids this app already uses: a Claude account id (as in account-labels.json), a tool name (codex, grok-cli, opencode, ...), grok-bot or grok-bot:<accountId>, or opencode:<provider id> for one OpenCode backend. The most specific key wins (account, then tool). Written by Settings > Who pays; lives in the data directory. Do not put a real account id into this example.",
+  "00000000-0000-4000-8000-000000000000": "company",
+  "codex": "me",
+  "opencode:my-company-gateway": "company"
+}

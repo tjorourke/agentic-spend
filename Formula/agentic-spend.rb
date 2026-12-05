@@ -65,7 +65,7 @@ class AgenticSpend < Formula
       }
       is_running() { [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
       usage() {
-        echo "usage: agentic-spend [start|--no-open|serve|stop|status|login on|off|status]"
+        echo "usage: agentic-spend [start|--no-open|serve|stop|status|login on|off|status|mcp]"
         echo "  start      start the server if needed and open the dashboard (default)"
         echo "  --no-open  start the server if needed, do not open a browser"
         echo "  serve      run the server in the foreground (used by the login item)"
@@ -73,6 +73,8 @@ class AgenticSpend < Formula
         echo "  status     say whether the server is running"
         echo "  login      on, off or status: start the server at login"
         echo "             (a LaunchAgent on macOS, a systemd user service on Linux)"
+        echo "  mcp        read-only MCP server: stdio, or --http [--port N] on 127.0.0.1"
+        echo "             with a bearer token (agentic-spend mcp --help)"
       }
       cmd="${1:-start}"
       case "$cmd" in
@@ -86,6 +88,10 @@ class AgenticSpend < Formula
           ;;
         login)
           exec "$PY" "$LIBEXEC/login_item.py" "${2:-status}"
+          ;;
+        mcp)
+          shift
+          exec "$PY" "$LIBEXEC/mcp_server.py" "$@"
           ;;
         stop)
           if is_running; then
@@ -160,10 +166,11 @@ class AgenticSpend < Formula
                  grokbot_usage source_detection insights notify digest login_item ccusage_bin
                  ccusage_sources seat_prices pacing model_mix plan_prices plan_detection plan_history pricing_region
                  opencode_backends desktop_sources allowance_history usage_archive platform_info
-                 claude_dirs statusline_multi session_days app_version]
+                 claude_dirs statusline_multi session_days app_version payers query mcp_server]
     system "python3", "-c",
            "import sys; sys.path.insert(0, '#{libexec}'); import #{modules.join(", ")}"
     assert_match "usage: agentic-spend", shell_output("#{bin}/agentic-spend --help")
+    assert_match "Read-only MCP server", shell_output("#{bin}/agentic-spend mcp --help")
     assert_match "ccusage 20.1.2", shell_output("#{libexec}/vendor/ccusage --version")
     assert_path_exists libexec/"THIRD_PARTY_NOTICES.md"
     system "python3", "-c",
