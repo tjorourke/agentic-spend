@@ -263,9 +263,9 @@ class DashboardStaticTests(unittest.TestCase):
 
     def test_toggle_on_account_rows_and_one_pay_as_you_go_line(self):
         self.assertIn("Accounts and who pays", self.html)
-        self.assertIn("payerCellHtml(a.accountUuid", self.html)
-        self.assertIn("payerCellHtml('opencode:' + p.provider", self.html)
-        self.assertIn("payerSettingsLinesHtml()", self.html)
+        self.assertIn("whoPaysListHtml", self.html)
+        self.assertIn("payerCellHtml(it.key", self.html)
+        self.assertIn("payerSettingsLinesHtml(true)", self.html)
         self.assertEqual(self.html.count("Pay-as-you-go usage (API keys) counts as"), 1)
         for label in ("'Personal'", "'Not set'", "use auto", "Name for work (optional)"):
             self.assertIn(label, self.html)
