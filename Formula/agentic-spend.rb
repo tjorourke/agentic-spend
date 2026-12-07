@@ -1,8 +1,8 @@
 class AgenticSpend < Formula
   desc "Local spend dashboard for Claude Code, Grok, Codex, OpenCode etc."
   homepage "https://github.com/tjorourke/agentic-spend"
-  url "https://github.com/tjorourke/agentic-spend/archive/refs/tags/v1.8.17.tar.gz"
-  sha256 "df2dee6f02abf5926f212d38355ec3e03d74c8ae3be9b294d7e7d24631030328"
+  url "https://github.com/tjorourke/agentic-spend/archive/refs/tags/v1.8.18.tar.gz"
+  sha256 "80846070124bca372fb2bbf68049f2f5b7597efc9ba9ff69e9554be7fc970158"
 
   license "Apache-2.0"
 
@@ -167,7 +167,7 @@ class AgenticSpend < Formula
                  grokbot_usage source_detection insights notify digest login_item ccusage_bin
                  ccusage_sources seat_prices pacing model_mix plan_prices plan_detection plan_history pricing_region
                  opencode_backends desktop_sources allowance_history usage_archive platform_info
-                 claude_dirs statusline_multi session_days app_version payers setup_wizard query mcp_server mcp_agent]
+                 claude_dirs statusline_multi session_days app_version payers setup_wizard query mcp_server mcp_agent antigravity_backend client_names]
     system "python3", "-c",
            "import sys; sys.path.insert(0, '#{libexec}'); import #{modules.join(", ")}"
     assert_match "usage: agentic-spend", shell_output("#{bin}/agentic-spend --help")

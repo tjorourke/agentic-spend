@@ -1,6 +1,6 @@
 cask "agentic-spend-app" do
-  version "1.8.9"
-  sha256 "2c6a6695e1bc4eb062af87fcca4ce4e5fafae390e0874353903a04a2835cfd7d"
+  version "1.8.18"
+  sha256 "da95d0acf5d13ad4053d94a441fa0b60ca697a6f3bcd876a578dbb29e9eeb367"
 
   url "https://github.com/tjorourke/agentic-spend/releases/download/v#{version}/Agentic-Spend-#{version}.zip"
   name "Agentic Spend"
