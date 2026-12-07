@@ -34,6 +34,7 @@
     --bad-bg: #fef2f2; --bad-border: #fecaca; --bad-text: #b91c1c;
     --neutral-bg: #f1f5f9; --neutral-border: #e2e8f0;
     --heavy-bg: #fef3c7; --heavy-pill-bg: #fde68a; --heavy-pill-text: #92400e;
+    --risk-ok: #047857; --risk-warn: #b45309; --risk-bad: #b91c1c;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   [data-theme="dark"] {
@@ -57,6 +58,7 @@
     --bad-bg: #3a1d20; --bad-border: #5c2a2e; --bad-text: #fca5a5;
     --neutral-bg: #221f33; --neutral-border: #322e45;
     --heavy-bg: #3a3315; --heavy-pill-bg: #534a1d; --heavy-pill-text: #fde68a;
+    --risk-ok: #6ee7b7; --risk-warn: #fbbf24; --risk-bad: #fca5a5;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -602,6 +604,38 @@
   .tier-badge.tier-beta { border-color: var(--accent-soft-text); color: var(--accent-soft-text); }
   .tier-badge.tier-experimental { border-color: var(--heavy-pill-text); color: var(--heavy-pill-text); }
   .pace-warn { color: var(--heavy-pill-text); font-weight: 600; }
+
+  /* 1.8.19 plan window tiles: one tile per limit window, with its own reset and pace target */
+  .src-row:has(.plan-tiles) { flex-wrap: wrap; }
+  .plan-tiles { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.7rem; min-width: 0; margin: 0.15rem 0; }
+  .plan-tile { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--neutral-border); border-radius: 10px; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; color: var(--text); }
+  .plan-tile.risk-ok { border-left-color: var(--risk-ok); }
+  .plan-tile.risk-warn { border-left-color: var(--risk-warn); }
+  .plan-tile.risk-bad { border-left-color: var(--risk-bad); }
+  .pt-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+  .pt-title { font-size: 0.9rem; font-weight: 600; }
+  .pt-pct { font-size: 1.9rem; font-weight: 700; line-height: 1.05; }
+  .pt-bar { height: 10px; width: 100%; border-radius: 999px; background: var(--neutral-border); overflow: hidden; }
+  .pt-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .risk-ok .pt-bar > span { background: var(--risk-ok); }
+  .risk-warn .pt-bar > span { background: var(--risk-warn); }
+  .risk-bad .pt-bar > span { background: var(--risk-bad); }
+  .pt-reset, .pt-pace, .pt-note { font-size: 0.9rem; line-height: 1.35; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+  .pt-pace.risk-ok { color: var(--risk-ok); font-weight: 600; }
+  .pt-pace.risk-warn { color: var(--risk-warn); font-weight: 600; }
+  .pt-pace.risk-bad { color: var(--risk-bad); font-weight: 600; }
+  .pt-pace.risk-idle { color: var(--muted); }
+  .pt-compare { font-size: 0.82rem; color: var(--muted); }
+  .pt-state { font-size: 0.82rem; color: var(--muted); }
+  .plan-secondary { flex: 1 1 100%; font-size: 0.74rem; color: var(--muted); padding-left: 0.2rem; overflow-wrap: anywhere; }
+  .plan-secondary .src-amount, .src-row.src-ok .plan-secondary .src-amount, .src-row.src-bad .plan-secondary .src-amount { min-width: 0; text-align: left; font-weight: 600; color: var(--muted); }
+  .plan-head { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.6rem; }
+  .plan-head .src-label { white-space: normal; flex-shrink: 1; }
+  .plan-row-toggle .plan-row-name { min-width: 0; overflow-wrap: anywhere; }
+  .plan-row-toggle .plan-row-name .muted { font-weight: 400; }
+  .plan-row-detail > * { min-width: 0; max-width: 100%; }
+  .plan-row-detail .src-label { white-space: normal; flex-shrink: 1; overflow-wrap: anywhere; }
+  .tier-badge.plan-row-badge { flex: none; margin-left: 0; padding: 0.1rem 0.55rem; font-size: 11px; line-height: 1.4; }
   .src-row.src-pace-warn { border-color: var(--heavy-pill-text); }
   .proj-row { cursor: pointer; }
   .proj-row .stack-track { margin-top: 0.35rem; max-width: 36rem; }
@@ -806,6 +840,12 @@
     .sidebar { width: 64px; padding: 0.8rem 0.4rem; }
     .brand-text, .nav-item span, #updatedAt { display: none; }
     .topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 0.5rem; }
+    .topbar-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  }
+  @media (max-width: 520px) {
+    .topbar { gap: 0.4rem 0.6rem; }
+    .topbar-actions { gap: 0.4rem; }
+    .refresh-button { flex: none; }
   }
   /* 1.8.6 Overview: tool tabs, Today strip, 14-day chart, collapsible plan rows */
   .tool-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--border); }
@@ -866,6 +906,15 @@
   .plan-row-toggle[aria-expanded="true"] .plan-chev { transform: rotate(90deg); }
   .plan-row-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; padding: 0.2rem 0.7rem 0.55rem 2rem; }
   .plan-row-detail[hidden] { display: none; }
+  @media (max-width: 520px) {
+    .plan-row-toggle { flex-wrap: wrap; gap: 0.3rem 0.5rem; }
+    .plan-row-toggle .plan-row-name { flex: 1 1 10rem; }
+    .plan-row-toggle .plan-row-amt { margin-left: 1.9rem; }
+    .plan-row-detail { padding-left: 0.7rem; }
+    .tool-sum-row { flex-wrap: wrap; gap: 0.3rem 0.6rem; }
+    .tool-sum-row .name { min-width: 0; flex: 1 1 8rem; }
+    .tool-sum-row .amt { margin-left: 0; }
+  }
 </style>
 </head>
 <body>
@@ -1549,14 +1598,7 @@ function renderGrokBotCards() {
         <span class="muted">${escHtml(asOf)}</span>
       </div>
       <p class="muted">${planBits || 'Plan name not in the cache'}${a.current && multi ? ' · signed in now' : ''}${a.inCache === false ? ' · cache file not on this machine now' : ''}</p>
-      <div class="usage-rows">
-        <div class="usage-row">
-          <div class="usage-row-label">This week <span class="muted">${escHtml(fmtResetCountdown(a.resetAt) || 'reset time unknown')}</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(pct ?? 0, 100)}%; background:${grokBotColour(index)};"></div></div>
-          <div class="usage-row-pct tnum">${pct != null ? escHtml(formatPct(pct)) + '%' : '—'}</div>
-        </div>
-      </div>
-      ${planInsightHtml(planInsight(grokBotInsightKey(a)), 'plan-insight')}
+      ${planTilesHtml(planInsight(grokBotInsightKey(a)), { pct, resetsAt: a.resetAt, windowSeconds: 7 * 86400, title: 'Weekly limit' })}
       <p style="margin-top:0.8rem;">${escHtml(credits)}</p>
       ${refuse}
       ${usageHistoryChartHtml(history, [{ key: 'weeklyPct', label: 'Weekly limit', color: 'var(--accent)' }], 'Weekly usage over time')}
@@ -2024,6 +2066,178 @@ function claudeSourceReal(s, estimate) {
 }
 // </pure-helpers>
 
+// 1.8.19 plan window tiles. One tile per limit window. Claude has two: the
+// Session (5-hour) window and the Weekly (7-day) window, each with its OWN reset
+// time and pace target (sessionPace belongs to the session, forecast to the
+// weekly window). Codex and Grok Bot have one window each.
+const DAY_MS = 86400000;
+function fmtClock(d) {
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function fmtResetDay(iso, nowMs) {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return '';
+  const now = new Date(nowMs == null ? Date.now() : nowMs);
+  const startOf = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((startOf(d) - startOf(now)) / DAY_MS);
+  const clock = fmtClock(d);
+  const wd = d.toLocaleDateString('en-GB', { weekday: 'short' });
+  if (diff === 0) return `today ${clock}`;
+  if (diff === 1) return `tomorrow ${clock}`;
+  if (diff > 1 && diff <= 6) return `${wd} ${clock}`;
+  return `${wd} ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${clock}`;
+}
+function fmtResetIn(iso, nowMs) {
+  const t = Date.parse(iso);
+  if (!iso || Number.isNaN(t)) return '';
+  const ms = t - (nowMs == null ? Date.now() : nowMs);
+  if (ms <= 0) return 'now';
+  const mins = Math.floor(ms / 60000);
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins - days * 1440) / 60);
+  if (days >= 1) return `${days}d ${hours}h`;
+  if (hours >= 1) return `${hours}h ${mins - hours * 60}m`;
+  return `${Math.max(1, mins)}m`;
+}
+function windowTitle(seconds) {
+  const s = Number(seconds);
+  if (!s) return 'Usage window';
+  if (s === 5 * 3600) return 'Session (5-hour)';
+  if (s === 7 * 86400) return 'Weekly (7-day)';
+  if (s % 86400 === 0) return `${s / 86400}-day window`;
+  if (s % 3600 === 0) return `${s / 3600}-hour window`;
+  return `${Math.round(s / 60)}-minute window`;
+}
+function sessionPaceModel(sp) {
+  if (!sp) return null;
+  return {
+    projectedPct: sp.projectedPct, hitsLimitAt: sp.hitsLimitAt || null, resetAt: sp.resetAt || null,
+    warn: !!sp.warn, early: !!sp.thin, idle: !!sp.idle, atLimit: (sp.currentPct || 0) >= 100,
+    rate: sp.ratePerHour != null ? `${sp.ratePerHour}%/h` : '', basis: sp.basis || '',
+    how: `Pace from the status line's 5-hour readings${sp.block ? ' and ccusage\'s active block (burn rate $' + Number(sp.block.costPerHour || 0).toFixed(2) + '/h)' : ''}; basis: ${sp.basis || 'unknown'}.`,
+  };
+}
+function windowPaceModel(fc, nowMs, unit) {
+  if (!fc) return null;
+  const now = nowMs == null ? Date.now() : nowMs;
+  const atLimit = (fc.currentPct || 0) >= 100;
+  // A "would hit 100%" time that has already passed while still under 100% is stale.
+  if (fc.hitsLimitAt && !atLimit && Date.parse(fc.hitsLimitAt) < now) return null;
+  return {
+    projectedPct: fc.projectedPct, hitsLimitAt: fc.hitsLimitAt || null, resetAt: fc.resetAt || null,
+    warn: !!fc.hitsLimitAt || atLimit, early: fc.confidence === 'low', idle: false, atLimit,
+    rate: fc.ratePerDay != null ? `${fc.ratePerDay}%/${unit || 'day'}` : '', basis: fc.basis || '',
+    how: `Straight-line forecast. ${fc.basis === 'readings' ? 'Pace from readings' : 'Average pace since the window started'}: about ${fc.ratePerDay}% a day.${fc.confidence === 'low' ? ` Only ${fc.coverageHours} hours of readings so far, so treat this as rough.` : ''}`,
+  };
+}
+function paceRisk(pace, pct) {
+  if (!pace) return null;
+  if (pace.idle) return 'idle';
+  if (pace.atLimit || (pct != null && pct >= 100)) return 'bad';
+  if (pace.hitsLimitAt) return pace.early ? 'warn' : 'bad';
+  const proj = Number(pace.projectedPct);
+  if (proj >= 100) return pace.early ? 'warn' : 'bad';
+  if (proj >= 80 || (pct != null && pct >= 80)) return 'warn';
+  return 'ok';
+}
+function paceTargetText(pace, pct, nowMs) {
+  if (!pace) return '';
+  if (pace.idle) return 'No use in the last 30 minutes, so no pace estimate';
+  if (pace.atLimit || (pct != null && pct >= 100)) return 'At the limit now';
+  const early = pace.early ? ' (early estimate)' : '';
+  if (pace.hitsLimitAt) return `Would hit 100% around ${fmtResetDay(pace.hitsLimitAt, nowMs)}, before it resets${early}`;
+  if (pace.projectedPct == null || Number.isNaN(Number(pace.projectedPct))) return '';
+  return `On track for ${Math.min(999, Math.round(pace.projectedPct))}% by reset${early}`;
+}
+const RISK_WORDS = { ok: 'on track', warn: 'watch', bad: 'at risk', idle: 'idle' };
+function planWindowModels(p, fb, nowMs) {
+  p = p || {}; fb = fb || {};
+  const out = [];
+  const claudeStyle = !!(fb.session || fb.week || p.session || p.week || p.sessionPace);
+  if (claudeStyle) {
+    const sw = fb.session || p.session || {};
+    const ww = fb.week || p.week || {};
+    if (sw.percent != null || sw.note || sw.resetsAt) {
+      out.push({ kind: 'session', title: 'Session (5-hour)', pct: sw.percent, resetsAt: sw.resetsAt || null, state: sw.state || null,
+        note: sw.note || '', asOf: sw.asOf || null, pace: sessionPaceModel(p.sessionPace), compare: null });
+    }
+    if (ww.percent != null || ww.note || ww.resetsAt) {
+      const cmp = windowCompareSummary(p.compare, 'last week');
+      out.push({ kind: 'week', title: 'Weekly (7-day)', pct: ww.percent, resetsAt: ww.resetsAt || p.resetAt || null, state: ww.state || null,
+        note: ww.note || '', asOf: ww.asOf || null, pace: windowPaceModel(p.forecast, nowMs, 'day'), compare: cmp });
+    }
+  } else {
+    const pct = fb.pct != null ? fb.pct : p.pct;
+    const resetsAt = fb.resetsAt || p.resetAt || null;
+    const secs = fb.windowSeconds || p.windowSeconds || null;
+    if (pct != null || resetsAt) {
+      const noun = secs === 7 * 86400 ? 'last week' : 'last window';
+      out.push({ kind: 'window', title: fb.title || windowTitle(secs), pct, resetsAt, state: null, note: '', asOf: null,
+        pace: windowPaceModel(p.forecast, nowMs, 'day'), compare: windowCompareSummary(p.compare, noun) });
+    }
+  }
+  return out;
+}
+function planTileHtml(w, nowMs) {
+  const now = nowMs == null ? Date.now() : nowMs;
+  const resetT = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
+  const hasReset = !Number.isNaN(resetT);
+  const passed = w.state === 'reset' || (hasReset && resetT <= now);
+  const pct = passed ? 0 : (w.pct != null ? Number(w.pct) : null);
+  const bar = pct != null ? Math.max(0, Math.min(100, pct)) : 0;
+  const pctText = pct != null ? `${Math.round(pct * 10) / 10}%` : '–';
+  const risk = passed ? null : paceRisk(w.pace, pct);
+  let resetLine, paceLine = '', stateLine = '';
+  if (passed) {
+    resetLine = hasReset ? `Reset ${fmtResetDay(w.resetsAt, now)}` : (w.note || 'Reset');
+    stateLine = 'No reading since the reset, so this shows 0% until you next use it.';
+  } else if (hasReset) {
+    resetLine = `Resets ${fmtResetDay(w.resetsAt, now)} (in ${fmtResetIn(w.resetsAt, now)})`;
+  } else {
+    resetLine = w.note || 'Reset time unknown';
+  }
+  if (!passed && w.pace) paceLine = paceTargetText(w.pace, pct, now);
+  const tip = (w.pace && w.pace.how ? w.pace.how + ' ' : '') + `${w.title} resets on its own clock, separate from the other window.`;
+  const aria = `${w.title}: ${pctText} used. ${resetLine}.${paceLine ? ' ' + paceLine + '.' : ''}`;
+  return `<div class="plan-tile${risk ? ' risk-' + risk : ''}" data-window="${escAttr(w.kind)}" role="group" aria-label="${escAttr(aria)}" title="${escAttr(tip)}">
+    <div class="pt-head"><span class="pt-title">${escHtml(w.title)}</span><span class="pt-pct tnum">${escHtml(pctText)}</span></div>
+    <div class="pt-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(bar)}" aria-label="${escAttr(w.title)} used"><span style="width:${bar}%"></span></div>
+    <div class="pt-reset">${escHtml(resetLine)}</div>
+    ${paceLine ? `<div class="pt-pace risk-${risk || 'idle'}">${escHtml(paceLine)}${risk && RISK_WORDS[risk] ? `<span class="sr-only"> (${RISK_WORDS[risk]})</span>` : ''}</div>` : ''}
+    ${stateLine ? `<div class="pt-state">${escHtml(stateLine)}</div>` : ''}
+    ${w.compare ? `<div class="pt-compare" title="${escAttr(w.compare.title)}">${escHtml(w.compare.text)}</div>` : ''}
+  </div>`;
+}
+function planTilesHtml(p, fb, nowMs) {
+  const models = planWindowModels(p, fb, nowMs);
+  if (!models.length) return '';
+  return `<div class="plan-tiles">${models.map(w => planTileHtml(w, nowMs)).join('')}</div>`;
+}
+function planSecondaryHtml(parts) {
+  const html = parts.filter(Boolean).join(' · ');
+  return html ? `<div class="plan-secondary">${html}</div>` : '';
+}
+function axisUsd(v, niceMax, divisions) {
+  const step = Number(niceMax) / (divisions || 3);
+  if (!(step > 0) || step >= 1) return '$' + Math.round(v);
+  const dec = Math.min(4, Math.max(2, Math.ceil(-Math.log10(step))));
+  return '$' + Number(v).toFixed(dec);
+}
+function insertAfterSrcLabel(html, insert) {
+  const open = '<span class="src-label">';
+  const start = html.indexOf(open);
+  if (start < 0) return html;
+  const re = /<span\b|<\/span>/g;
+  re.lastIndex = start;
+  let depth = 0, m;
+  while ((m = re.exec(html))) {
+    if (m[0] === '</span>') {
+      depth--;
+      if (depth === 0) { const end = m.index + m[0].length; return html.slice(0, end) + insert + html.slice(end); }
+    } else depth++;
+  }
+  return html;
+}
 function fmtWhenShort(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso || '');
@@ -2613,7 +2827,7 @@ function drawChart(rows) {
     const label = document.createElementNS(ns, 'text');
     label.setAttribute('x', 4); label.setAttribute('y', y + 3);
     label.setAttribute('class', 'axis-label');
-    label.textContent = '$' + Math.round((i / 3) * niceMax);
+    label.textContent = axisUsd((i / 3) * niceMax, niceMax, 3);
     svg.appendChild(label);
   }
 
@@ -2703,7 +2917,7 @@ function drawHourlyChart(rows, extraNote) {
     const label = document.createElementNS(ns, 'text');
     label.setAttribute('x', 4); label.setAttribute('y', y + 3);
     label.setAttribute('class', 'axis-label');
-    label.textContent = '$' + Math.round((i / 3) * niceMax);
+    label.textContent = axisUsd((i / 3) * niceMax, niceMax, 3);
     svg.appendChild(label);
   }
 
@@ -3175,7 +3389,7 @@ function drawAccountChart(rows) {
     const label = document.createElementNS(ns, 'text');
     label.setAttribute('x', 4); label.setAttribute('y', y + 3);
     label.setAttribute('class', 'axis-label');
-    label.textContent = '$' + Math.round((i / 2) * niceMax);
+    label.textContent = axisUsd((i / 2) * niceMax, niceMax, 2);
     svg.appendChild(label);
   }
 
@@ -4038,43 +4252,31 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
           : 'No usage-credit data cached for this account yet.');
     const chip = mu.live ? srcChip(mu.liveLabel || liveAgeLabel(mu.fetchedAt) || 'live', 'live', 'From the status line — a real server-reported rate_limits reading.') : '';
     const sess = mu.session || {}, week = mu.week || {};
-    const sw = (word, which, win) => {
-      if (win.percent == null && !win.note) return '';
-      const tip = [planWindowLabel(which), win.note].filter(Boolean).join(' — ');
-      const pct = win.percent != null ? `${win.percent}%` : '–';
-      return `<span title="${escAttr(tip)}">${word} ${srcMiniBar(win.percent)} ${pct}${win.note ? ` <span class="muted">${escHtml(win.note)}</span>` : ''}</span>`;
-    };
-    const extra = [sw('Session', 'session', sess), sw('Weekly', 'week', week)].filter(Boolean).join('');
     const insight = planInsight('claude:' + s.id);
     const pace = insight && insight.sessionPace;
-    const paceLine = pace ? paceText(pace, iso => fmtWhenShort(iso)) : '';
     const tv = ((data && data.teamValue) || []).find(t => t.accountUuid === s.id);
     const tvHtml = planValueHtml(tv);
-    const paceHtml = paceLine ? `<span class="${pace.warn ? 'pace-warn' : ''}" title="From the status line's 5-hour readings${pace.block ? ' and ccusage\'s active block (burn rate $' + Number(pace.block.costPerHour || 0).toFixed(2) + '/h)' : ''}; basis: ${escAttr(pace.basis)}.">${escHtml(paceLine)}</span>` : '';
-    const extraLine = (tvHtml || paceHtml) ? `<span class="src-insight">${[tvHtml, paceHtml].filter(Boolean).join('')}</span>` : '';
+    const tiles = planTilesHtml(insight, { session: sess, week: week });
     const titleBits = [note, sess.note && `Session (5-hour): ${sess.percent != null ? sess.percent + '%' : '–'} (${sess.note})`, week.note && `Weekly (7-day): ${week.percent != null ? week.percent + '%' : '–'} (${week.note})`, 'Same numbers as claude.ai Settings → Usage.'].filter(Boolean);
     return { cls: cls + (pace && pace.warn ? ' src-pace-warn' : ''), html: `
       ${chip}
       <span class="src-label">${escHtml(mu.label)}${cp && cp.detected ? ` <span class="muted">(${escHtml(cp.planLabel)})</span>` : ''}</span>
-      <span class="src-extra">${extra}${allowanceSparkHtml('claude:' + s.id, mu.label)}</span>
-      <span class="src-amount tnum">${hasOverage ? fmtCredits(c.usedMinor, c.currency, c.exponent) : (seatCovered ? 'covered' : 'unknown')}</span>
-      ${planInsightHtml(insight, 'src-insight')}
-      ${extraLine}
+      <span class="src-extra">${allowanceSparkHtml('claude:' + s.id, mu.label)}</span>
+      ${tiles}
+      ${planSecondaryHtml([`<span class="src-amount tnum">${hasOverage ? fmtCredits(c.usedMinor, c.currency, c.exponent) : (seatCovered ? 'covered' : 'unknown')}</span>`, tvHtml])}
     `, title: titleBits.join(' ') };
   }
 
   if (s.tool === 'codex' && s.kind === 'official-live') {
     const cx = s.codexLive, p = cx.primary || {};
     const blocked = cx.ordinaryUsageAllowed === false;
-    const windowLabel = w => w == null ? '' : (w >= 10000 ? `${Math.round(w / 1440)}d` : w >= 1000 ? `${Math.round(w / 60)}h` : `${w}m`);
     const realValue = blocked && openaiCost && !openaiCost.error ? fmt(openaiCost.totalUSD) + ' USD' : (blocked ? 'limit reached' : '$0.00 USD');
     return { cls: blocked ? 'src-bad' : 'src-ok', html: `
       ${srcChip('LIVE', 'live')}
       <span class="src-label">${escHtml(s.label)}${planSuffix(cx.planType)}</span>
-      <span class="src-extra">${windowLabel(p.windowMins)} ${srcMiniBar(p.percent)} ${p.percent ?? '?'}%${allowanceSparkHtml('codex:primary', 'Codex')}</span>
-      <span class="src-amount tnum">${realValue}</span>
-      ${planInsightHtml(planInsight('codex:primary'), 'src-insight')}
-      ${planValueLine('codex')}
+      <span class="src-extra">${allowanceSparkHtml('codex:primary', 'Codex')}</span>
+      ${planTilesHtml(planInsight('codex:primary'), { pct: p.percent, resetsAt: p.resetsAt, windowSeconds: p.windowMins != null ? p.windowMins * 60 : null })}
+      ${planSecondaryHtml([`<span class="src-amount tnum">${realValue}</span>`, planValueInline('codex')])}
     `, title: `${blocked ? 'Plan limit reached — may be drawing on credits.' : 'covered by plan'}${openaiCost && !openaiCost.error ? ' — Admin-key Costs API also configured, used above once the plan limit is hit' : ''} — ${cx.source === 'session-log' ? `last reading from Codex's own session log (no app-server), taken ${new Date(cx.fetchedAt).toLocaleString()}` : `real numbers via Codex's own \`account/rateLimits/read\`, fetched ${new Date(cx.fetchedAt).toLocaleString()}`}.` };
   }
 
@@ -4102,8 +4304,10 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
     const fresh = grokBotIsFresh(asOf);
     const bits = [];
     if (s.plan) bits.push(escHtml(s.plan));
-    if (pct != null) bits.push(srcMiniBar(pct));
-    if (s.resetsAt) bits.push(escHtml(fmtResetCountdown(s.resetsAt)));
+    const gbInsight = planInsight(grokBotInsightKey(acct));
+    const gbTiles = pct != null ? planTilesHtml(gbInsight, { pct, resetsAt: s.resetsAt || acct.resetAt, windowSeconds: 7 * 86400, title: 'Weekly limit' }) : '';
+    if (pct != null && !gbTiles) bits.push(srcMiniBar(pct));
+    if (s.resetsAt && !gbTiles) bits.push(escHtml(fmtResetCountdown(s.resetsAt)));
     if (credits != null) bits.push(`$${Number(credits).toFixed(2)} extra credit left`);
     const amount = pct != null
       ? `${escHtml(formatPct(pct))}% of weekly limit`
@@ -4116,9 +4320,8 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
       ${chip}
       <span class="src-label">${escHtml(s.label)}</span>
       <span class="src-extra">${bits.join(' · ') || 'no local usage cache yet'}${allowanceSparkHtml(grokBotInsightKey(acct), s.label)}</span>
-      <span class="src-amount tnum">${amount}</span>
-      ${planInsightHtml(planInsight(grokBotInsightKey(acct)), 'src-insight')}
-      ${planValueLine('grok')}
+      ${gbTiles}
+      ${planSecondaryHtml([`<span class="src-amount tnum">${amount}</span>`, planValueInline('grok')])}
     `, title: s.note || chipTitle };
   }
 
@@ -4374,7 +4577,7 @@ function tierBadgeHtml(info) {
 function withTierBadge(row, s) {
   const badge = tierBadgeHtml(ccusageSourceInfo(s.tool, s));
   if (!badge) return row;
-  return { ...row, html: row.html.replace(/(<span class="src-label">[\s\S]*?<\/span>)/, '$1' + badge) };
+  return { ...row, html: insertAfterSrcLabel(row.html, badge) };
 }
 
 // Headline list-price figure over a stacked bar: covered (green) versus
@@ -4779,10 +4982,9 @@ function themeSectionHtml() {
   `;
 }
 
-function planValueLine(key) {
+function planValueInline(key) {
   const tv = ((data && data.teamValue) || []).find(t => t.key === key);
-  const html = tv ? planValueHtml(tv) : '';
-  return html ? `<span class="src-insight">${html}</span>` : '';
+  return tv ? planValueHtml(tv) : '';
 }
 function planValueHtml(tv) {
   const tvp = teamValueParts(tv);
@@ -6045,19 +6247,7 @@ function renderMaxUsage(list, opts) {
         <span class="muted">${mu.liveLabel || (mu.live ? liveAgeLabel(mu.fetchedAt) : (asOf ? 'as of ' + asOf : ''))}</span>
       </div>
       ${realCostBannerHtml(mu, false)}
-      <div class="usage-rows">
-        <div class="usage-row">
-          <div class="usage-row-label" title="${escAttr(planWindowLabel('session'))}">${escHtml(planWindowLabel('session'))} <span class="muted">${escHtml((mu.session && mu.session.note) || fmtResetAt(mu.session?.resetsAt))}</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(sessionPct, 100)}%"></div></div>
-          <div class="usage-row-pct tnum">${sessionPct}%</div>
-        </div>
-        <div class="usage-row">
-          <div class="usage-row-label" title="${escAttr(planWindowLabel('week'))}">${escHtml(planWindowLabel('week'))} <span class="muted">${escHtml((mu.week && mu.week.note) || fmtResetAt(mu.week?.resetsAt))}</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${Math.min(weekPct, 100)}%"></div></div>
-          <div class="usage-row-pct tnum">${weekPct}%</div>
-        </div>
-      </div>
-      ${planInsightHtml(planInsight('claude:' + mu.accountUuid), 'plan-insight')}
+      ${planTilesHtml(planInsight('claude:' + mu.accountUuid), { session: mu.session || {}, week: mu.week || {} })}
       ${rows.length ? `<div class="card-head" style="margin-top: 1.1rem;"><h2 style="font-size:0.85rem;">This week's usage, by surface</h2></div>
       ${rows.map(r => `
         <div class="breakdown-row">
@@ -6081,9 +6271,10 @@ function renderMaxUsage(list, opts) {
   const codexHistory = data.usageHistory?.codex || [];
   if (opts.codex !== false && (codexHistory.length || (data.codexLive && data.codexLive.primary))) {
     const cxp = planInsight('codex:primary');
+    const cxLive = (data.codexLive && data.codexLive.primary) || {};
     container.innerHTML += `<div class="card" data-limit-key="codex:primary"${cxp && cxp.pct != null ? ` data-limit-pct="${cxp.pct}"` : ''}>
       <div class="card-head"><h2>Codex usage over time</h2></div>
-      ${planInsightHtml(planInsight('codex:primary'), 'plan-insight')}
+      ${planTilesHtml(cxp, { pct: cxLive.percent, resetsAt: cxLive.resetsAt, windowSeconds: cxLive.windowMins != null ? cxLive.windowMins * 60 : null })}
       ${usageHistoryChartHtml(
         codexHistory,
         [{ key: 'percent', label: 'Primary window', color: 'var(--ok-text)' }],
@@ -6117,7 +6308,7 @@ function drawModelDetailChart(rows, heavySet) {
     const label = document.createElementNS(ns, 'text');
     label.setAttribute('x', 4); label.setAttribute('y', y + 3);
     label.setAttribute('class', 'axis-label');
-    label.textContent = '$' + Math.round((i / 3) * niceMax);
+    label.textContent = axisUsd((i / 3) * niceMax, niceMax, 3);
     svg.appendChild(label);
   }
 
@@ -7355,15 +7546,27 @@ function planRowKey(s) {
   }
   return s.tool + ':' + (s.id || '');
 }
+// The header name is the row's own label (an escaped name plus a muted plan
+// in brackets) without any badge, which is shown as its own pill beside it.
+function planHeaderName(labelEl, fallback) {
+  if (!labelEl) return escHtml(fallback);
+  const clone = labelEl.cloneNode(true);
+  clone.querySelectorAll('.tier-badge').forEach(n => n.remove());
+  return clone.innerHTML.trim();
+}
 function collapsePlanRows(box) {
   box.querySelectorAll(':scope > .src-row[data-plan-key]').forEach((row, i) => {
     const key = row.dataset.planKey;
     const ins = planInsight(key);
-    const label = ((row.querySelector('.src-label') || {}).textContent || '').trim();
+    const labelEl = row.querySelector('.src-label');
+    const label = planHeaderName(labelEl, ((labelEl || {}).textContent || '').trim());
+    const badgeEl = row.querySelector('.tier-badge');
+    const badge = badgeEl ? badgeEl.outerHTML.replace('class="tier-badge', 'class="tier-badge plan-row-badge') : '';
     const amount = ((row.querySelector('.src-amount') || {}).textContent || '').trim();
     let pct = ins && ins.pct != null ? ins.pct : null;
     if (pct == null) {
-      const m = ((row.querySelector('.src-extra') || {}).textContent || '').match(/(\d+(?:\.\d+)?)%/);
+      const m = ((row.querySelector('.src-extra') || {}).textContent || '').match(/(\d+(?:\.\d+)?)%/)
+        || ((row.querySelector('.pt-pct') || {}).textContent || '').match(/(\d+(?:\.\d+)?)%/);
       if (m) pct = Number(m[1]);
     }
     const fcs = ins ? forecastSummary(ins.forecast, fmtWhenShort) : null;
@@ -7385,7 +7588,7 @@ function collapsePlanRows(box) {
     const modelsEl = detail.querySelector('.oc-range-models');
     const modelsText = modelsEl ? (modelsEl.textContent || '').trim() : '';
     btn.innerHTML = `<span class="plan-chev" aria-hidden="true">▸</span><span class="status-dot ${st}" aria-hidden="true"></span>`
-      + `<span class="plan-row-name">${escHtml(label)}</span>`
+      + `<span class="plan-row-name">${label}</span>${badge}`
       + (modelsText ? `<span class="plan-row-models muted" title="${escAttr(modelsText)}">${escHtml(modelsText)}</span>` : '')
       + `<span class="plan-row-pct tnum">${pct != null ? Math.round(pct) + '%' : ''}</span>`
       + `<span class="plan-row-amt tnum">${escHtml(amount)}</span><span class="plan-row-more">${open ? 'Hide details' : 'Show details'}</span>`;

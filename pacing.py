@@ -165,6 +165,7 @@ def session_pace(uuid, session, history, now=None, active_block=None, only_claud
         "hitsLimitAt": iso(hits_at),
         "resetAt": iso(reset),
         "windowStart": iso(start),
+        "windowSeconds": WINDOW_SECONDS,
         "basis": basis,
         "readings": len(pts),
         "idle": idle,
