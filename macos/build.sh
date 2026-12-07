@@ -26,6 +26,10 @@ cp "$OUT/AgenticSpend" "$APP/Contents/MacOS/AgenticSpend"
 sed "s/__VERSION__/$VERSION/g" "$HERE/Resources/Info.plist" > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# Client icons for the menu (SVG, licences in icons/NOTICE.md); the server names which one each client uses.
+mkdir -p "$APP/Contents/Resources/icons"
+cp "$HERE"/../icons/*.svg "$APP/Contents/Resources/icons/"
+
 # App icon from the dashboard favicon.
 ICONSET="$OUT/AppIcon.iconset"
 mkdir -p "$ICONSET"

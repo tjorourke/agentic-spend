@@ -41,6 +41,10 @@ def js_functions(names, consts=()):
              "const escHtml = s => escAttr(s).replace(/>/g,'&gt;');",
              "const fmt = n => '$' + (n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });",
              "const fmtTok = n => String(n);"]
+    # AGENT_BUCKET_NAMES is derived from AGENT_NAMES, so the latter has to come first.
+    consts = tuple(consts)
+    if "AGENT_BUCKET_NAMES" in consts and "AGENT_NAMES" not in consts:
+        consts = ("AGENT_NAMES",) + consts
     for c in consts:
         m = re.search(r"^const %s = [\s\S]*?;\n" % re.escape(c), src, re.M)
         assert m, c

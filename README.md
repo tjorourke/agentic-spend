@@ -629,7 +629,7 @@ field, `modelProvider`, in `~/.gemini/antigravity-cli/settings.json`. It never r
 
 - `"modelProvider": "gemini"` is a Gemini API key. Requests are billed per token at the Gemini
   Developer API prices, so the spend counts as real spend and follows the **pay-as-you-go** line in
-  Settings, or the Personal / Work toggle on the **Antigravity CLI** row (key `antigravity` in
+  Settings, or the Personal / Work toggle on the **Antigravity** row (key `antigravity` in
   `payers.json`).
 - No `modelProvider` is the default Google account sign-in. Usage runs against that account's plan
   or quota, so the figure is an API-equivalent value. Nothing is guessed about who pays; mark it
@@ -650,6 +650,18 @@ field, `modelProvider`, in `~/.gemini/antigravity-cli/settings.json`. It never r
 
 ccusage 20.1.2 prices all of these except that, run with `--offline` (no network), it still uses
 the earlier $2.00 / $10.00 / $0.10 for Carbon and Argon. The app does not pass `--offline`.
+
+### Client names and icons
+
+Every tool is shown under one name everywhere (`AGENT_NAMES` in `dashboard.html`, `client_names.py`
+for the menu bar app; a test fails if the two differ): Antigravity, OpenCode, Codex, Grok and so on,
+never the raw lowercase id. Each has a small icon in the tab row and in Settings, served from the
+repository's `icons/` folder (nothing is fetched from the internet; sources, licences and trademark
+notes are in `icons/NOTICE.md`). A tool with no icon gets a neutral one.
+
+The macOS menu bar app lists today's usage for every client, with a plan limit or not, under the
+**Today** line: for example `Antigravity   $0.01 · 3.4k tokens`. The server sends the names and icon
+files in `/api/summary` (`clients`); the app bundles the same SVG icons.
 
 ### Gemini CLI telemetry (opt-in)
 

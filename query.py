@@ -39,7 +39,7 @@ PRESETS = ("today", "yesterday", "this_week", "last_week", "this_month", "last_m
            "last_7_days", "last_30_days", "this_year", "all")
 NO_PROJECT = "n/a (not recorded by this tool)"
 TOOL_LABELS = {"claude": "Claude Code", "codex": "Codex", "grok-cli": "Grok CLI", "grok": "Grok CLI",
-               "opencode": "OpenCode", "grok-bot": "Grok Bot", "antigravity": "Antigravity CLI"}
+               "opencode": "OpenCode", "grok-bot": "Grok Bot", "antigravity": "Antigravity"}
 CAVEATS = [
     "cost is the API-equivalent value at list prices (USD), not what was charged",
     "real = not covered by a plan; covered = inside a plan; unknown = can't tell (no plan readings, or a limit was hit)",

@@ -101,7 +101,7 @@ class PayerAndLabelTests(unittest.TestCase):
         src = server.build_sources([], [], None, False, None, {}, {"agents": {"antigravity": 1.0}},
                                    provider_usage.AGENT_PROVIDER, antigravity=info)
         row = next(s for s in src if s["tool"] == "antigravity")
-        self.assertEqual((row["label"], row["provider"], row["kind"]), ("Antigravity CLI", "google", "none"))
+        self.assertEqual((row["label"], row["provider"], row["kind"]), ("Antigravity", "google", "none"))
         self.assertIn("Gemini API key", row["note"])
 
     def test_a_manual_plan_note_still_wins(self):
@@ -116,7 +116,7 @@ class PayerAndLabelTests(unittest.TestCase):
             "daily": [{"period": "2026-12-07", "agents": [{"agent": "antigravity", "totalCost": 0.011526, "modelBreakdowns": [
                 {"modelName": "gemini-4-neon", "cost": 0.011526, "inputTokens": 3420, "outputTokens": 2,
                  "cacheCreationTokens": 0, "cacheReadTokens": 5840}]}]}],
-            "sources": [{"id": "antigravity", "tool": "antigravity", "provider": "google", "label": "Antigravity CLI", "kind": "none"}],
+            "sources": [{"id": "antigravity", "tool": "antigravity", "provider": "google", "label": "Antigravity", "kind": "none"}],
             "agentProvider": provider_usage.AGENT_PROVIDER,
             "antigravity": self.PAYG["antigravity"],
             "planDetection": [], "planHistory": {"keys": {}}, "maxUsage": [], "accountSessions": [],
@@ -128,7 +128,7 @@ class PayerAndLabelTests(unittest.TestCase):
         self.assertEqual(len(facts), 1)
         f = facts[0]
         self.assertEqual((f["tool"], f["accountLabel"], f["provider"], f["model"], f["payer"], f["status"]),
-                         ("antigravity", "Antigravity CLI", "google", "gemini-4-neon", "work", "real"))
+                         ("antigravity", "Antigravity", "google", "gemini-4-neon", "work", "real"))
 
     def _home(self, settings):
         home = tempfile.mkdtemp()
@@ -152,7 +152,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_who_pays_lists_antigravity_once_it_has_data(self):
         items = self.rows([{"id": "antigravity", "tool": "antigravity"}], {"auth": "api-key"})
-        self.assertEqual(items, [{"key": "antigravity", "group": "gemini", "title": "Antigravity CLI",
+        self.assertEqual(items, [{"key": "antigravity", "group": "gemini", "title": "Antigravity",
                                   "detail": "Gemini API key · pay as you go"}])
         self.assertEqual(self.rows([{"id": "antigravity", "tool": "antigravity"}], {"auth": "account"})[0]["detail"],
                          "signed in with a Google account")
@@ -254,3 +254,157 @@ class CcusageEndToEndTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- client names, icons and the tab row ---------------------------------
+
+ICON_DIR = os.path.join(ROOT, "icons")
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class ClientNameAndIconTests(unittest.TestCase):
+    NAMES = ["agentName", "clientIconHtml"]
+    CONSTS = ("AGENT_NAMES", "CLIENT_ICONS", "CLIENT_ICON_FILE")
+
+    def js(self, body):
+        return run_js(self.NAMES, body, consts=self.CONSTS)
+
+    def test_every_ccusage_client_has_a_proper_display_name(self):
+        ids = [c[0] for c in ccusage_sources.CATALOG] + ["grok-cli", "grok-bot", "cursor"]
+        out = self.js("const ids = %s; ids.forEach(i => { out[i] = agentName(i); });" % json.dumps(ids))
+        for cid, name in out.items():
+            self.assertNotEqual(name, cid if cid.islower() and cid not in ("pi",) else None, cid)
+            self.assertTrue(name[0].isupper() or name == "pi-agent", (cid, name))
+        self.assertEqual(out["antigravity"], "Antigravity")
+        self.assertEqual(out["gemini"], "Gemini CLI")
+        self.assertEqual(out["copilot"], "GitHub Copilot CLI")
+        self.assertEqual(self.js("out.x = agentName('some-new-tool');")["x"], "some-new-tool")  # unknown: shown as is
+
+    def test_icon_files_exist_are_safe_svg_and_unknown_falls_back(self):
+        import re
+        import xml.etree.ElementTree as ET
+        files = sorted(f for f in os.listdir(ICON_DIR) if f.endswith(".svg"))
+        self.assertIn("unknown.svg", files)
+        for f in files:
+            text = open(os.path.join(ICON_DIR, f), encoding="utf-8").read()
+            root = ET.fromstring(text)  # well formed
+            self.assertTrue(root.tag.endswith("svg"), f)
+            self.assertTrue(root.get("viewBox"), f)
+            for bad in ("<script", "href=", "onload", "<image", "<style"):
+                self.assertNotIn(bad, text, f)
+            self.assertIsNone(re.search(r"url\((?!#)", text), f)  # only in-file references, never a link out
+            self.assertLess(len(text), 4000, f)
+        out = self.js("out.known = [...CLIENT_ICONS]; out.grok = clientIconHtml('grok-cli'); out.odd = clientIconHtml('droid'); out.ag = clientIconHtml('antigravity');")
+        for cid in out["known"]:
+            self.assertIn(cid + ".svg", files, cid)
+        self.assertIn("/icons/grok.svg", out["grok"])
+        self.assertIn("/icons/unknown.svg", out["odd"])
+        self.assertIn("/icons/antigravity.svg", out["ag"])
+        for needed in ("claude", "codex", "grok", "antigravity", "opencode", "cursor", "gemini"):
+            self.assertIn(needed, out["known"])
+
+    def test_every_icon_is_credited_with_its_licence(self):
+        notice = open(os.path.join(ICON_DIR, "NOTICE.md"), encoding="utf-8").read()
+        self.assertTrue(os.path.isfile(os.path.join(ICON_DIR, "LOBE-ICONS-LICENSE.txt")))
+        self.assertIn("MIT", notice)
+        self.assertIn("trademark", notice.lower())
+        for f in os.listdir(ICON_DIR):
+            if f.endswith(".svg"):
+                self.assertIn("`%s`" % f, notice, f)
+
+    def test_tab_row_is_built_with_icons_and_keyboard_support(self):
+        html = open(os.path.join(ROOT, "dashboard.html"), encoding="utf-8").read()
+        self.assertIn('tabindex="${on ? 0 : -1}"', html)
+        self.assertIn("ArrowRight", html)
+        self.assertIn(".tool-tab:focus-visible", html)
+        self.assertIn(".tool-tab[aria-selected=\"true\"]", html)
+        self.assertIn("clientIconHtml(t.tool || t.value)", html)
+
+
+class IconRouteTests(unittest.TestCase):
+    def setUp(self):
+        import http.client
+        import threading
+        self.httpd = server.http.server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.shutdown)
+        self.addCleanup(self.httpd.server_close)
+        self.conn = lambda: http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+
+    def get(self, path):
+        c = self.conn()
+        c.request("GET", path)
+        r = c.getresponse()
+        return r.status, r.getheader("Content-Type"), r.read()
+
+    def test_serves_a_known_icon_as_svg(self):
+        status, ctype, body = self.get("/icons/antigravity.svg")
+        self.assertEqual((status, ctype), (200, "image/svg+xml"))
+        self.assertTrue(body.startswith(b"<svg"))
+
+    def test_unknown_name_and_traversal_are_404(self):
+        for path in ("/icons/nope.svg", "/icons/../server.py", "/icons/..%2Fserver.py", "/icons/UPPER.svg", "/icons/notice.md"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+
+# ---- the menu bar app: summary clients, one name map ----------------------
+
+import datetime  # noqa: E402
+
+import client_names  # noqa: E402
+
+
+class MenuBarSummaryTests(unittest.TestCase):
+    USAGE = {
+        "generatedAt": "2026-12-07T11:30:00",
+        "daily": [{"period": "2026-12-07", "totalCost": 5.02, "modelBreakdowns": [], "agents": [
+            {"agent": "claude", "totalCost": 5.0, "modelBreakdowns": [{"inputTokens": 10, "outputTokens": 5}]},
+            {"agent": "antigravity", "totalCost": 0.011526, "modelBreakdowns": [
+                {"modelName": "gemini-4-neon", "inputTokens": 3420, "outputTokens": 2}]},
+            {"agent": "droid", "totalCost": 0.0, "modelBreakdowns": []},
+        ]}],
+        "planInsights": [{"key": "claude:x", "tool": "claude", "label": "Work Claude", "pct": 40},
+                         {"key": "grok-bot:g", "tool": "grok-bot", "label": "Grok", "pct": 10}],
+    }
+
+    def summary(self):
+        return server.build_summary(self.USAGE, datetime.date(2026, 12, 7))
+
+    def test_a_client_without_a_plan_still_gets_a_line_with_name_icon_and_usage(self):
+        clients = self.summary()["clients"]
+        self.assertEqual([c["id"] for c in clients], ["claude", "antigravity"])  # biggest first, empty ones left out
+        ag = clients[1]
+        self.assertEqual((ag["name"], ag["icon"], ag["listUsd"], ag["tokens"]), ("Antigravity", "antigravity", 0.01, 3422))
+
+    def test_plans_carry_their_icon(self):
+        icons = {p["key"]: p["icon"] for p in self.summary()["plans"]}
+        self.assertEqual(icons, {"claude:x": "claude", "grok-bot:g": "grok"})
+
+    def test_no_usage_today_gives_an_empty_list(self):
+        self.assertEqual(server.build_summary({"daily": [], "planInsights": []}, datetime.date(2026, 12, 7))["clients"], [])
+
+    def test_unknown_tool_uses_its_id_and_the_neutral_icon(self):
+        self.assertEqual((client_names.name_for("brand-new"), client_names.icon_for("brand-new")), ("brand-new", "unknown"))
+        self.assertEqual(client_names.icon_for("grok-cli"), "grok")
+
+    def test_every_icon_named_exists_on_disk(self):
+        for stem in list(client_names.ICONS) + [client_names.FALLBACK_ICON]:
+            self.assertTrue(os.path.isfile(os.path.join(client_names.icons_dir(), stem + ".svg")), stem)
+
+    @unittest.skipUnless(NODE, "node not installed")
+    def test_dashboard_and_server_use_the_same_names_and_icons(self):
+        out = run_js([], "out.names = AGENT_NAMES; out.icons = [...CLIENT_ICONS]; out.file = CLIENT_ICON_FILE;",
+                     consts=("AGENT_NAMES", "CLIENT_ICONS", "CLIENT_ICON_FILE"))
+        self.assertEqual(out["names"], client_names.NAMES)
+        self.assertEqual(sorted(out["icons"]), sorted(client_names.ICONS))
+        self.assertEqual(out["file"], client_names.ICON_FILE)
+
+    def test_the_swift_app_reads_the_new_fields_and_bundles_the_icons(self):
+        def read(*parts):
+            with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+                return f.read()
+        models, menu, build = read("macos", "Sources", "Models.swift"), read("macos", "Sources", "AgenticSpendApp.swift"), read("macos", "build.sh")
+        self.assertIn("let clients: [ClientToday]?", models)
+        self.assertIn("let icon: String?", models)
+        self.assertIn("ForEach(s.clients ?? [])", menu)
+        self.assertIn("Contents/Resources/icons", build)

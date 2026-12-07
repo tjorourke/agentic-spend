@@ -50,7 +50,18 @@ struct Plan: Decodable, Identifiable {
     let session: PlanWindow?
     let week: PlanWindow?
     let sessionPace: SessionPace?
+    let icon: String?   // file stem under icons/, chosen by the server (client_names.py)
     var id: String { key }
+}
+
+/// One tool's usage today, from /api/summary `clients`. The name and icon come
+/// from the server's single display-name map, so the menu and dashboard agree.
+struct ClientToday: Decodable, Identifiable {
+    let id: String
+    let name: String?
+    let icon: String?
+    let listUsd: Double?
+    let tokens: Int?
 }
 
 struct Today: Decodable {
@@ -64,6 +75,7 @@ struct Summary: Decodable {
     let stale: Bool?
     let today: Today?
     let plans: [Plan]
+    let clients: [ClientToday]?
     let dashboardUrl: String?
     let paceWarning: SessionPace?
 }

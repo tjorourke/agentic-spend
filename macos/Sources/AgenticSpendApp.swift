@@ -38,8 +38,10 @@ struct MenuContent: View {
                 Text("No plan readings yet")
             }
             ForEach(s.plans) { plan in
-                Button("\(plan.label ?? plan.key)   \(Fmt.pct(plan.pct))") {
+                Button {
                     store.openDashboard(path: "?tab=accounts")
+                } label: {
+                    ClientLine(text: "\(plan.label ?? plan.key)   \(Fmt.pct(plan.pct))", icon: plan.icon)
                 }
                 if let sess = plan.session, sess.percent != nil || sess.note != nil {
                     let note = sess.note.map { " · \($0)" } ?? ""
@@ -61,6 +63,15 @@ struct MenuContent: View {
             }
             Divider()
             Text("Today: \(Fmt.money(s.today?.listUsd)) list price · \(Fmt.tokens(s.today?.tokens)) tokens")
+            // Every tool with usage today, plan limit or not (the Antigravity CLI has none).
+            ForEach(s.clients ?? []) { client in
+                Button {
+                    store.openDashboard(path: "?tab=overview&range=1&agent=\(client.id)")
+                } label: {
+                    ClientLine(text: "\(client.name ?? client.id)   \(Fmt.money(client.listUsd)) · \(Fmt.tokens(client.tokens)) tokens",
+                               icon: client.icon)
+                }
+            }
         }
         if !store.status.isEmpty {
             Text(store.status)
