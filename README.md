@@ -651,6 +651,24 @@ field, `modelProvider`, in `~/.gemini/antigravity-cli/settings.json`. It never r
 ccusage 20.1.2 prices all of these except that, run with `--offline` (no network), it still uses
 the earlier $2.00 / $10.00 / $0.10 for Carbon and Argon. The app does not pass `--offline`.
 
+### Plan window tiles (1.8.19)
+
+Each plan on Overview's Plans and real spend card, and in a tool tab's Limits section, shows one tile
+per limit window. Claude has two, and they reset on different clocks:
+
+- **Session (5-hour):** resets when the 5-hour window ends, so it usually says "today" or "tomorrow".
+  Its pace target ("On track for N% by reset") comes from the status line's 5-hour readings.
+- **Weekly (7-day):** resets once a week. Its pace target and the "+N pts vs last week" line come
+  from the weekly forecast.
+
+Codex shows its own window (30 days on the free plan) and Grok Bot its weekly limit. Each tile has
+the percentage, a bar, "Resets <day time> (in Xd Yh)" and the pace target, coloured green, amber
+or red: red when the window is at the limit or would hit 100% before it resets, amber from 80% or
+when the early estimate says it would, green otherwise. A window that has already reset shows 0%
+and the time it reset. The dollar figures, list price and "times the price" sit on a quieter line
+underneath. The MCP `summary` tool's `planLimits` now carries `toolLabel` and keeps `session`,
+`week` and `sessionPace` apart, each with its own reset.
+
 ### Client names and icons
 
 Every tool is shown under one name everywhere (`AGENT_NAMES` in `dashboard.html`, `client_names.py`

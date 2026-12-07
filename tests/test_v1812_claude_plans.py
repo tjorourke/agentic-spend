@@ -139,6 +139,7 @@ class DashboardTests(unittest.TestCase):
           const isUnlabelledAccount = () => false, planWindowLabel = () => '', liveAgeLabel = () => 'live';
           const allowanceSparkHtml = () => '', planInsight = () => null, planInsightHtml = () => '';
           const planValueHtml = () => '', paceText = () => '', fmtCredits = () => '', data = {teamValue: []};
+          const planTilesHtml = () => '<div class="plan-tiles"></div>', planSecondaryHtml = parts => parts.filter(Boolean).join(' · ');
           out.row = sourceRow(%s, 10, '', null);
         """ % json.dumps(src))
         row = out["row"]

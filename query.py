@@ -25,6 +25,7 @@ Stdlib only, Python 3.9 compatible.
 import calendar
 import datetime
 
+import client_names
 import digest
 import insights
 import opencode_backends
@@ -40,6 +41,14 @@ PRESETS = ("today", "yesterday", "this_week", "last_week", "this_month", "last_m
 NO_PROJECT = "n/a (not recorded by this tool)"
 TOOL_LABELS = {"claude": "Claude Code", "codex": "Codex", "grok-cli": "Grok CLI", "grok": "Grok CLI",
                "opencode": "OpenCode", "grok-bot": "Grok Bot", "antigravity": "Antigravity"}
+
+
+def tool_label(tool):
+    """Display name for a tool id: the query's own wording first, then the shared
+    map the dashboard and menu bar app use, then the id itself."""
+    return TOOL_LABELS.get(tool) or client_names.NAMES.get(tool) or tool
+
+
 CAVEATS = [
     "cost is the API-equivalent value at list prices (USD), not what was charged",
     "real = not covered by a plan; covered = inside a plan; unknown = can't tell (no plan readings, or a limit was hit)",
@@ -271,7 +280,7 @@ def build_facts(payload, start, end, tz=None, allowance=None, payer_map=None):
                 status = STATUS_OF.get(raw, "unknown")
             provider = src.get("provider") or agent_provider.get(agent) or ("xai" if agent == "grok" else None)
             aliases = ("grok",) if tool == "grok-cli" else ()
-            label = TOOL_LABELS.get(tool) or src.get("label") or tool
+            label = TOOL_LABELS.get(tool) or client_names.NAMES.get(tool) or src.get("label") or tool
             mbs = sub.get("modelBreakdowns") or []
             if not mbs and sub.get("totalCost"):
                 mbs = [{"modelName": "unknown", "cost": sub.get("totalCost")}]
@@ -423,7 +432,7 @@ def run_query(payload, period=None, start=None, end=None, group_by=None, filters
         if "account" in group_by:
             row["accountLabel"] = labels.get(key)
         if "tool" in group_by:
-            row["toolLabel"] = TOOL_LABELS.get(row["tool"], row["tool"])
+            row["toolLabel"] = tool_label(row["tool"])
         cur = _round(groups.get(key) or _empty_metrics())
         row.update(cur)
         if "previous" in result:

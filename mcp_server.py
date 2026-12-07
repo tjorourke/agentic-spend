@@ -232,6 +232,19 @@ class Tools:
         out["meta"] = self._meta(payload)
         return out
 
+    @staticmethod
+    def _plan_limit(p):
+        """One plan's limits. The 5-hour session and the weekly window each carry
+        their own reset: `session`/`sessionPace` are the 5-hour window, `week` and
+        `forecast` the weekly one. `resetAt` and `pct` are the plan's main window
+        (weekly for Claude and Grok Bot, 30 days for Codex), named by windowSeconds."""
+        out = {k: p.get(k) for k in ("key", "tool", "label", "pct", "resetAt", "windowSeconds", "forecast", "note")}
+        out["toolLabel"] = query.tool_label(p.get("tool"))
+        for k in ("session", "week", "sessionPace"):
+            if p.get(k) is not None:
+                out[k] = p[k]
+        return out
+
     def t_summary(self):
         payload = self.source()
         out = {"meta": self._meta(payload)}
@@ -243,8 +256,7 @@ class Tools:
         month_models = self._q(payload, period="this_month", group_by=["model"], limit=5)["rows"]
         out["thisMonth"]["byTool"] = month_tools
         out["thisMonth"]["topModels"] = month_models
-        out["planLimits"] = [{k: p.get(k) for k in ("key", "tool", "label", "pct", "resetAt", "forecast", "note")}
-                             for p in payload.get("planInsights") or []]
+        out["planLimits"] = [self._plan_limit(p) for p in payload.get("planInsights") or []]
         out["notes"] = list(query.CAVEATS)
         return out
 
