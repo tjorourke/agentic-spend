@@ -18,6 +18,9 @@ rule that applies decides each account:
      * OpenCode: a backend whose billing you set to "paid by someone else"
        (company key or gateway) is work. Other kinds do not say who owns the
        key, so they stay unlabelled.
+     * Antigravity CLI (agy): signed in with a Gemini API key, its usage is
+       pay as you go, so the pay-as-you-go choice applies. A Google account
+       sign-in says nothing about who owns it, so it stays unlabelled.
   4. otherwise "unlabelled".
 
 Account names are free text and are never read.
@@ -25,7 +28,7 @@ Account names are free text and are never read.
 Saved in payers.json in the data directory (payers.json.example shows the
 shape), written only by Settings (POST /api/settings, section "payers"); the
 MCP tools only read it. Keys are the ids the app already uses: a Claude
-account id, a tool name (codex, grok-cli, opencode), grok-bot:<accountId>, or
+account id, a tool name (codex, grok-cli, opencode, antigravity), grok-bot:<accountId>, or
 opencode:<provider id>. A row is looked up by its account first, then its
 tool. OpenCode records which provider id a request went to, not which key, so
 two keys for one provider can only be told apart by giving the second its own
@@ -218,6 +221,8 @@ def derive(payload):
             why["opencode:%s" % pid] = "OpenCode backend billing = paid by someone else"
         elif kind in PAYG_KINDS:
             payg.add("opencode:%s" % pid)
+    if ((payload or {}).get("antigravity") or {}).get("billing") == "payg":
+        payg.add("antigravity")  # agy on a Gemini API key is billed per token
     return out, why, payg
 
 

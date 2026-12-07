@@ -373,11 +373,13 @@ An account is decided by the first rule that applies:
 
 1. **The toggle you set** on its row.
 2. **The pay-as-you-go line**, for an OpenCode backend billed per token (pay as you go or cloud
-   account billing). Subscription seats are not affected.
+   account billing), and for the Antigravity CLI when it is signed in with a Gemini API key.
+   Subscription seats are not affected.
 3. **Auto, from the plan**: a Claude Team or Enterprise seat is work, a Pro or Max subscription is
    personal (from the account's `organizationType`); Codex Free, Go and Plus are personal, Enterprise
    and Edu work; Grok follows Grok Bot's team-seat flag; an OpenCode backend you set to "paid by
-   someone else" is work.
+   someone else" is work. The Antigravity CLI is never labelled automatically: a Google account
+   sign-in does not say who owns it, and a Gemini API key only says it is pay as you go.
 4. **Not set** (`unlabelled`). Nothing is guessed, and account names are never read.
 
 `spend_by_payer` returns a `basis` for every account, naming the rule that decided it
@@ -615,6 +617,39 @@ not written unless you also turn on `captureContent`. See VS Code's
 [Monitor agent usage with OpenTelemetry](https://code.visualstudio.com/docs/agents/guides/monitoring-agents)
 and ccusage's [Copilot source](https://ccusage.com/guide/copilot/). Only usage from after you turn it
 on is recorded. The Copilot CLI needs nothing extra: ccusage reads `~/.copilot/session-state`.
+
+### Antigravity CLI (agy)
+
+Nothing to set up: ccusage's `antigravity` source reads the CLI's local conversation databases
+(`~/.gemini/antigravity-cli/conversations/*.db`, SQLite, opened read-only), so a row appears once
+`agy` has made a model call. Tokens (fresh input, cache read, output split into visible and
+thinking) and the price come from ccusage; Agentic Spend adds how the CLI is billed, read from one
+field, `modelProvider`, in `~/.gemini/antigravity-cli/settings.json`. It never reads
+`GEMINI_API_KEY`, the key itself or anything else in that file.
+
+- `"modelProvider": "gemini"` is a Gemini API key. Requests are billed per token at the Gemini
+  Developer API prices, so the spend counts as real spend and follows the **pay-as-you-go** line in
+  Settings, or the Personal / Work toggle on the **Antigravity CLI** row (key `antigravity` in
+  `payers.json`).
+- No `modelProvider` is the default Google account sign-in. Usage runs against that account's plan
+  or quota, so the figure is an API-equivalent value. Nothing is guessed about who pays; mark it
+  covered with a manual plan note if your plan includes it.
+- Thinking-level suffixes in the model id (`gemini-4-neon-low`, `-medium`, `-high`, `-xhigh`) do not
+  change the price: they bill at the base model's rate. Prices are Google's, from
+  [ai.google.dev/gemini-api/docs/pricing](https://ai.google.dev/gemini-api/docs/pricing) (read
+  7 December 2026), per 1M tokens:
+
+| Model | Input | Output (incl. thinking) | Cached input |
+| --- | --- | --- | --- |
+| Gemini 4 Neon | $3.00 | $15.00 | $0.15 |
+| Gemini 4 Carbon (Argon is billed the same) | $4.00 | $20.00 | $0.20 |
+| Gemini 4 Hydrogen | $1.50 | $7.50 | $0.075 |
+| Gemini 3.8 Flash and 3.6 Flash | $0.75 to 31 Dec 2026, then $1.50 | $3.75, then $7.50 | $0.075, then $0.15 |
+| Gemini 3.1 Pro (prompts up to 200k) | $2.00 | $12.00 | $0.20 |
+| Gemini 3.7 Flash | not listed on that page (unverified) | | |
+
+ccusage 20.1.2 prices all of these except that, run with `--offline` (no network), it still uses
+the earlier $2.00 / $10.00 / $0.10 for Carbon and Argon. The app does not pass `--offline`.
 
 ### Gemini CLI telemetry (opt-in)
 

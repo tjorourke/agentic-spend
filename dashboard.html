@@ -3703,6 +3703,21 @@ function whoPaysItems() {
       canName: false,
     });
   }
+  // Antigravity CLI (agy): one row, keyed by the tool name like Codex. On a
+  // Gemini API key its usage is pay as you go, so the pay-as-you-go choice
+  // applies; on a Google account sign-in nothing says who owns it.
+  if (sources.some(s => s.tool === 'antigravity')) {
+    const ag = (data && data.antigravity) || {};
+    add({
+      key: 'antigravity',
+      group: 'gemini',
+      groupLabel: 'Gemini',
+      title: 'Antigravity CLI',
+      detail: ag.auth === 'api-key' ? 'Gemini API key · pay as you go'
+        : ag.auth === 'account' ? 'signed in with a Google account' : '',
+      canName: false,
+    });
+  }
   const providers = Object.values(((data && data.opencodeBackends) || {}).providers || {});
   providers.forEach(p => {
     const g = whoPaysGroupForOpenCode(p.provider);
@@ -6173,12 +6188,12 @@ const CACHE_SEGMENTS = [
 // Other tools (Codex, OpenCode...) have no account in their logs and are
 // listed under the tool itself.
 const ACCOUNT_BUCKET_COLOURS = ['#4f6bed', '#e08a2e', '#2f9e6e', '#b0489b', '#d64545', '#7a7f8a', '#3aa6c4', '#8a6d3b', '#6c5fd1', '#9aa52c'];
-const AGENT_BUCKET_NAMES = { codex: 'Codex', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini CLI', amp: 'Amp', qwen: 'Qwen', droid: 'Droid' };
+const AGENT_BUCKET_NAMES = { codex: 'Codex', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI', amp: 'Amp', qwen: 'Qwen', droid: 'Droid' };
 // 1.8.7: one colour per account or tool on every page (charts, Model mix,
 // Projects, Days). Claude accounts take the Claude blues in the order
 // Settings lists them; tools keep a fixed colour; Unassigned is grey.
 const SERIES_FIXED_COLOURS = { Claude: '#4f6bed', Codex: '#2f9e6e', OpenCode: '#e08a2e', Grok: '#d64545', 'Grok CLI': '#d64545', 'Grok Bot': '#b0489b',
-  'Gemini CLI': '#9aa52c', Amp: '#8a6d3b', Qwen: '#7a7f8a', Droid: '#3aa6c4', Unassigned: '#a3a8b3' };
+  'Gemini CLI': '#9aa52c', 'Antigravity CLI': '#4a86c5', Amp: '#8a6d3b', Qwen: '#7a7f8a', Droid: '#3aa6c4', Unassigned: '#a3a8b3' };
 const CLAUDE_ACCOUNT_COLOURS = ['#4f6bed', '#3aa6c4', '#6c5fd1', '#1f8fb8', '#7f8bd9'];
 const OTHER_SERIES_COLOURS = ['#b0489b', '#8a6d3b', '#9aa52c', '#7a7f8a', '#c2703d'];
 function seriesColour(name) {

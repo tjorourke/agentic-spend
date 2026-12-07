@@ -36,6 +36,7 @@ import payers
 import setup_wizard
 import provider_usage
 import source_detection
+import antigravity_backend
 import statusline_multi as statusline_setup  # statusline_setup, for every Claude config directory
 import ccusage_bin
 import ccusage_sources
@@ -407,7 +408,7 @@ def get_opencode_backends(force=False):
 
 
 def build_sources(account_list, max_usage_list, codex_live, grok_on, grok_billing, plans, no_account_data, agent_provider,
-                  opencode=None):
+                  opencode=None, antigravity=None):
     """One catalog entry per (tool, account) actually discovered — all-time,
     not scoped to whatever date range happens to be selected in the UI (that
     was the earlier "only grok in the dropdown" bug: the old per-range
@@ -483,10 +484,16 @@ def build_sources(account_list, max_usage_list, codex_live, grok_on, grok_billin
             })
             continue
         p = (plans or {}).get(agent)
+        note = p.get("note") if p else None
+        label = agent
+        if agent == "antigravity":
+            # Antigravity CLI (agy): say how it is billed, from its own settings file.
+            label = "Antigravity CLI"
+            note = note or (antigravity or {}).get("note")
         sources.append({
-            "id": agent, "tool": agent, "provider": (agent_provider or {}).get(agent), "label": agent,
+            "id": agent, "tool": agent, "provider": (agent_provider or {}).get(agent), "label": label,
             "plan": p.get("plan") if p else None, "kind": "manual" if p else "none",
-            "asOf": p.get("asOf") if p else None, "note": p.get("note") if p else None,
+            "asOf": p.get("asOf") if p else None, "note": note,
             "coveredByPlan": p.get("coveredByPlan") if p else None,
         })
 
@@ -621,6 +628,7 @@ def refresh_usage(force=False):
         codex_history = provider_usage.get_codex_rate_limit_history()
         claude_active_block = fetch_claude_active_block() if max_usage else None
         opencode_info = get_opencode_backends(force=force) if "opencode" in (no_account_data or {}).get("agents", {}) else None
+        antigravity_info = antigravity_backend.detect() if "antigravity" in (no_account_data or {}).get("agents", {}) else None
         payload = {
             "generatedAt": datetime.datetime.now().isoformat(timespec="seconds"),
             "daily": daily_rows,
@@ -650,9 +658,10 @@ def refresh_usage(force=False):
             "sources": _with_grok_sources(build_sources(
                 account_list, max_usage, codex_live, unofficial_toggles.get("grok"),
                 grok_billing, plans, no_account_data, agent_provider,
-                opencode=opencode_info,
+                opencode=opencode_info, antigravity=antigravity_info,
             ), grok_report, plans, grokbot),
             "opencodeBackends": opencode_info,
+            "antigravity": antigravity_info,
             "archive": archive_info,
         }
         # `detection` is the per-tool installed/hasData catalog. The existing
@@ -1321,6 +1330,8 @@ def payers_payload():
     keys |= {a.get("accountUuid") for a in usage.get("accounts") or [] if a.get("accountUuid")}
     keys |= {"grok-bot:%s" % a["accountId"] for a in (usage.get("grokBot") or {}).get("accounts") or [] if a.get("accountId")}
     keys |= {"opencode:%s" % p for p in ((usage.get("opencodeBackends") or {}).get("providers") or {})}
+    if usage.get("antigravity"):
+        keys.add("antigravity")
     resolved = {}
     for k in sorted(keys):
         payer, rule = rules.explain([k])

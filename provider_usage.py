@@ -36,6 +36,7 @@ GROK_AUTH_PATH = os.path.expanduser("~/.grok/auth.json")
 AGENT_PROVIDER = {
     "codex": "openai",
     "gemini": "google",
+    "antigravity": "google",  # Antigravity CLI (agy): Google's own CLI, on a Gemini API key or a Google account
 }
 
 SUPPORTED_PROVIDERS = {"openai"}  # the only one with a real API wired up so far
