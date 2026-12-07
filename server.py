@@ -36,6 +36,8 @@ import payers
 import setup_wizard
 import provider_usage
 import source_detection
+import antigravity_backend
+import client_names
 import statusline_multi as statusline_setup  # statusline_setup, for every Claude config directory
 import ccusage_bin
 import ccusage_sources
@@ -67,6 +69,8 @@ _sampler_thread = None
 CCUSAGE_VERSION = ccusage_bin.CCUSAGE_VERSION  # bundled build; see ccusage_bin.py
 HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dashboard.html")
 FAVICON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "favicon.png")
+ICONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+_ICON_RE = re.compile(r"^/icons/([a-z0-9-]{1,32})\.svg$")
 _SERVER_PATH = os.path.abspath(__file__)
 _httpd = None
 
@@ -407,7 +411,7 @@ def get_opencode_backends(force=False):
 
 
 def build_sources(account_list, max_usage_list, codex_live, grok_on, grok_billing, plans, no_account_data, agent_provider,
-                  opencode=None):
+                  opencode=None, antigravity=None):
     """One catalog entry per (tool, account) actually discovered — all-time,
     not scoped to whatever date range happens to be selected in the UI (that
     was the earlier "only grok in the dropdown" bug: the old per-range
@@ -483,10 +487,16 @@ def build_sources(account_list, max_usage_list, codex_live, grok_on, grok_billin
             })
             continue
         p = (plans or {}).get(agent)
+        note = p.get("note") if p else None
+        label = agent
+        if agent == "antigravity":
+            # Antigravity CLI (agy): say how it is billed, from its own settings file.
+            label = "Antigravity"
+            note = note or (antigravity or {}).get("note")
         sources.append({
-            "id": agent, "tool": agent, "provider": (agent_provider or {}).get(agent), "label": agent,
+            "id": agent, "tool": agent, "provider": (agent_provider or {}).get(agent), "label": label,
             "plan": p.get("plan") if p else None, "kind": "manual" if p else "none",
-            "asOf": p.get("asOf") if p else None, "note": p.get("note") if p else None,
+            "asOf": p.get("asOf") if p else None, "note": note,
             "coveredByPlan": p.get("coveredByPlan") if p else None,
         })
 
@@ -621,6 +631,7 @@ def refresh_usage(force=False):
         codex_history = provider_usage.get_codex_rate_limit_history()
         claude_active_block = fetch_claude_active_block() if max_usage else None
         opencode_info = get_opencode_backends(force=force) if "opencode" in (no_account_data or {}).get("agents", {}) else None
+        antigravity_info = antigravity_backend.detect() if "antigravity" in (no_account_data or {}).get("agents", {}) else None
         payload = {
             "generatedAt": datetime.datetime.now().isoformat(timespec="seconds"),
             "daily": daily_rows,
@@ -650,9 +661,10 @@ def refresh_usage(force=False):
             "sources": _with_grok_sources(build_sources(
                 account_list, max_usage, codex_live, unofficial_toggles.get("grok"),
                 grok_billing, plans, no_account_data, agent_provider,
-                opencode=opencode_info,
+                opencode=opencode_info, antigravity=antigravity_info,
             ), grok_report, plans, grokbot),
             "opencodeBackends": opencode_info,
+            "antigravity": antigravity_info,
             "archive": archive_info,
         }
         # `detection` is the per-tool installed/hasData catalog. The existing
@@ -940,13 +952,27 @@ def build_summary(usage, today=None):
     plans = []
     for p in usage.get("planInsights") or []:
         plans.append({k: p.get(k) for k in ("key", "tool", "label", "pct", "resetAt", "windowSeconds", "forecast", "compare", "note", "session", "week", "sessionPace")})
+    for p in plans:
+        p["icon"] = client_names.icon_for(p.get("tool"))
     plans.sort(key=lambda p: -(p.get("pct") or 0))
+    # Today's usage per client (every tool ccusage saw today, plans or not), so a
+    # tool with no plan limit, such as the Antigravity CLI, still has a line in the menu.
+    clients = []
+    for sub in (row or {}).get("agents") or []:
+        agent = sub.get("agent") or "unknown"
+        toks = sum((mb.get("inputTokens") or 0) + (mb.get("outputTokens") or 0) for mb in sub.get("modelBreakdowns") or [])
+        cost = round(sub.get("totalCost") or 0.0, 2)
+        if cost > 0 or toks > 0:
+            clients.append({"id": agent, "name": client_names.name_for(agent), "icon": client_names.icon_for(agent),
+                            "listUsd": cost, "tokens": toks})
+    clients.sort(key=lambda c: (-c["listUsd"], -c["tokens"], c["name"]))
     pace_warnings = [p for p in plans if (p.get("sessionPace") or {}).get("warn")]
     return {
         "generatedAt": usage.get("generatedAt"),
         "stale": bool(usage.get("stale")),
         "today": {"date": today, "listUsd": round((row or {}).get("totalCost") or 0.0, 2), "tokens": tokens},
         "plans": plans,
+        "clients": clients,
         "highest": plans[0] if plans else None,
         "paceWarning": {"label": pace_warnings[0].get("label"), **pace_warnings[0]["sessionPace"]} if pace_warnings else None,
         "dashboardUrl": f"http://127.0.0.1:{PORT}/",
@@ -1321,6 +1347,8 @@ def payers_payload():
     keys |= {a.get("accountUuid") for a in usage.get("accounts") or [] if a.get("accountUuid")}
     keys |= {"grok-bot:%s" % a["accountId"] for a in (usage.get("grokBot") or {}).get("accounts") or [] if a.get("accountId")}
     keys |= {"opencode:%s" % p for p in ((usage.get("opencodeBackends") or {}).get("providers") or {})}
+    if usage.get("antigravity"):
+        keys.add("antigravity")
     resolved = {}
     for k in sorted(keys):
         payer, rule = rules.explain([k])
@@ -1392,6 +1420,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = f.read()
             self.send_response(200)
             self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+        elif _ICON_RE.match(path):
+            # Client icons shipped in icons/ (see icons/NOTICE.md). Only a plain
+            # lowercase name is accepted, so the path can never leave the folder.
+            name = _ICON_RE.match(path).group(1)
+            try:
+                with open(os.path.join(ICONS_DIR, name + ".svg"), "rb") as f:
+                    body = f.read()
+            except OSError:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "public, max-age=86400")
             self.end_headers()

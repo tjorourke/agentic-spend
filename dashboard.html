@@ -808,16 +808,26 @@
     .topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 0.5rem; }
   }
   /* 1.8.6 Overview: tool tabs, Today strip, 14-day chart, collapsible plan rows */
-  .tool-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
+  .tool-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--border); }
   .tool-tab {
-    background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px;
-    padding: 0.45rem 0.8rem; font: inherit; font-size: 0.85rem; color: var(--muted); cursor: pointer;
-    display: inline-flex; align-items: center; gap: 0.4rem;
+    background: var(--card); border: 1px solid var(--border); border-radius: 999px;
+    padding: 0.35rem 0.85rem 0.35rem 0.7rem; font: inherit; font-size: 0.85rem; color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 0.45rem; max-width: 100%;
+    transition: background-color 0.12s, border-color 0.12s, color 0.12s;
   }
-  .tool-tab:hover { color: var(--text); background: var(--neutral-bg); border-radius: 6px 6px 0 0; }
-  .tool-tab[aria-selected="true"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+  .tool-tab:hover { color: var(--text); background: var(--neutral-bg); border-color: var(--neutral-border); }
+  .tool-tab[aria-selected="true"] { color: var(--accent-soft-text); background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
   .tool-tab:focus-visible, .plan-row-toggle:focus-visible, .tool-sum-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tool-tab .tab-plan { font-size: 0.72rem; font-weight: 400; color: var(--muted); }
+  .tool-tab[aria-selected="true"] .tab-plan { color: inherit; opacity: 0.8; }
+  .client-icon {
+    display: inline-block; flex: none; width: 1.05em; height: 1.05em; background-color: currentColor;
+    -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
+  }
+  @media (max-width: 520px) {
+    .tool-tabs { gap: 0.3rem; }
+    .tool-tab { padding: 0.3rem 0.65rem 0.3rem 0.55rem; font-size: 0.8rem; }
+  }
   .status-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex-shrink: 0; display: inline-block; background: var(--neutral-border); }
   .status-dot.st-ok { background: var(--ok-text); }
   .status-dot.st-warn { background: #d97706; }
@@ -3684,6 +3694,7 @@ function whoPaysItems() {
     add({
       key: a.accountUuid,
       group: grok || a.kind === 'Grok Bot' ? 'grok' : 'claude',
+      tool: grok || a.kind === 'Grok Bot' ? 'grok' : 'claude',
       groupLabel: grok || a.kind === 'Grok Bot' ? 'Grok' : 'Claude',
       title,
       detail: bits.join(' · '),
@@ -3697,9 +3708,26 @@ function whoPaysItems() {
     add({
       key: 'codex',
       group: 'openai',
+      tool: 'codex',
       groupLabel: 'OpenAI',
       title: src.label || 'Codex',
       detail: formatPlanDetail(src.plan),
+      canName: false,
+    });
+  }
+  // Antigravity CLI (agy): one row, keyed by the tool name like Codex. On a
+  // Gemini API key its usage is pay as you go, so the pay-as-you-go choice
+  // applies; on a Google account sign-in nothing says who owns it.
+  if (sources.some(s => s.tool === 'antigravity')) {
+    const ag = (data && data.antigravity) || {};
+    add({
+      key: 'antigravity',
+      group: 'gemini',
+      groupLabel: 'Gemini',
+      title: 'Antigravity',
+      tool: 'antigravity',
+      detail: ag.auth === 'api-key' ? 'Gemini API key · pay as you go'
+        : ag.auth === 'account' ? 'signed in with a Google account' : '',
       canName: false,
     });
   }
@@ -3754,7 +3782,7 @@ function whoPaysListHtml(opts) {
       ? `<div class="who-name">${settingsLabelInputHtml(it.account.accountUuid, it.account.customLabel || it.account.label, isUnlabelledAccount(it.account))}${saveFlagHtml('name:' + it.key)}</div>`
       : '';
     return `<div class="who-row${unset ? ' unset' : ''}" data-who-key="${escAttr(it.key)}" data-who-group="${escAttr(it.group)}">
-      <div class="who-id"><b>${escHtml(it.title)}</b>${it.detail ? ` <span class="muted">${escHtml(it.detail)}</span>` : ''}</div>
+      <div class="who-id">${it.tool ? clientIconHtml(it.tool) + ' ' : ''}<b>${escHtml(it.title)}</b>${it.detail ? ` <span class="muted">${escHtml(it.detail)}</span>` : ''}</div>
       ${name}
       <div class="who-pay"><span class="muted" style="font-size:0.75rem;">Who pays for this one?</span>${payerCellHtml(it.key, it.title, true)}${saveFlagHtml(it.key)}</div>
     </div>`;
@@ -6173,12 +6201,25 @@ const CACHE_SEGMENTS = [
 // Other tools (Codex, OpenCode...) have no account in their logs and are
 // listed under the tool itself.
 const ACCOUNT_BUCKET_COLOURS = ['#4f6bed', '#e08a2e', '#2f9e6e', '#b0489b', '#d64545', '#7a7f8a', '#3aa6c4', '#8a6d3b', '#6c5fd1', '#9aa52c'];
-const AGENT_BUCKET_NAMES = { codex: 'Codex', opencode: 'OpenCode', grok: 'Grok', gemini: 'Gemini CLI', amp: 'Amp', qwen: 'Qwen', droid: 'Droid' };
+// One place for how a tool is named and which icon it gets. `agent` ids are
+// ccusage's. Anything not listed shows its id and the neutral icon
+// (icons/unknown.svg). Icon files and their licences: icons/NOTICE.md.
+const AGENT_NAMES = {
+  claude: 'Claude', codex: 'Codex', grok: 'Grok', 'grok-cli': 'Grok CLI', 'grok-bot': 'Grok Bot', opencode: 'OpenCode',
+  antigravity: 'Antigravity', gemini: 'Gemini CLI', copilot: 'GitHub Copilot CLI', amp: 'Amp', droid: 'Droid',
+  codebuff: 'Codebuff', hermes: 'Hermes Agent', pi: 'pi-agent', goose: 'Goose', openclaw: 'OpenClaw', kilo: 'Kilo',
+  kimi: 'Kimi', qwen: 'Qwen', zcode: 'ZCode', cline: 'Cline', dsh: 'DeepSeek Harness', cursor: 'Cursor',
+};
+const CLIENT_ICONS = new Set(['claude', 'codex', 'grok', 'antigravity', 'opencode', 'cursor', 'gemini', 'copilot', 'amp',
+  'cline', 'goose', 'kimi', 'qwen', 'dsh', 'openclaw', 'pi', 'kilo']);
+const CLIENT_ICON_FILE = { 'grok-cli': 'grok', 'grok-bot': 'grok' };  // share another tool's icon
+// Chart series names: every tool except Claude, whose series are named by account.
+const AGENT_BUCKET_NAMES = Object.fromEntries(Object.entries(AGENT_NAMES).filter(([k]) => k !== 'claude'));
 // 1.8.7: one colour per account or tool on every page (charts, Model mix,
 // Projects, Days). Claude accounts take the Claude blues in the order
 // Settings lists them; tools keep a fixed colour; Unassigned is grey.
 const SERIES_FIXED_COLOURS = { Claude: '#4f6bed', Codex: '#2f9e6e', OpenCode: '#e08a2e', Grok: '#d64545', 'Grok CLI': '#d64545', 'Grok Bot': '#b0489b',
-  'Gemini CLI': '#9aa52c', Amp: '#8a6d3b', Qwen: '#7a7f8a', Droid: '#3aa6c4', Unassigned: '#a3a8b3' };
+  'Gemini CLI': '#9aa52c', Antigravity: '#4a86c5', Amp: '#8a6d3b', Qwen: '#7a7f8a', Droid: '#3aa6c4', Unassigned: '#a3a8b3' };
 const CLAUDE_ACCOUNT_COLOURS = ['#4f6bed', '#3aa6c4', '#6c5fd1', '#1f8fb8', '#7f8bd9'];
 const OTHER_SERIES_COLOURS = ['#b0489b', '#8a6d3b', '#9aa52c', '#7a7f8a', '#c2703d'];
 function seriesColour(name) {
@@ -6991,8 +7032,11 @@ function renderGrokBotHourlyChart(today) {
 // ---- 1.8.6 Overview: tool tabs, Today strip, 14-day chart, plan rows ----
 // The tool tabs are a front end for the existing agent filter, so every card
 // below them already follows the selected tab.
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', grok: 'Grok', opencode: 'OpenCode' };
 function agentName(a) { return AGENT_NAMES[a] || a; }
+function clientIconHtml(tool) {
+  const file = CLIENT_ICON_FILE[tool] || tool;
+  return `<span class="client-icon" style="--icon:url(/icons/${CLIENT_ICONS.has(file) ? file : 'unknown'}.svg)" aria-hidden="true"></span>`;
+}
 function toolTabsFrom(agents, claudeAccounts) {
   const tabs = [{ value: 'all', label: 'Overview' }];
   const named = (claudeAccounts || []).filter(a => a.id && a.id !== 'unknown-session');
@@ -7061,9 +7105,24 @@ function renderToolTabs(tabs) {
     const on = t.value === agent;
     const p = t.value === 'all' ? null : nearestPlan(planInsightsForFilter(data.planInsights, t.value));
     const dot = p ? `<span class="status-dot ${planStatus(p.pct)}" aria-hidden="true"></span>` : '';
-    return `<button type="button" class="tool-tab" role="tab" aria-selected="${on}" data-filter="${escAttr(t.value)}">${dot}${escHtml(t.label)}${t.plan ? ` <span class="tab-plan">${escHtml(t.plan)}</span>` : ''}</button>`;
+    const icon = t.value === 'all' ? '' : clientIconHtml(t.tool || t.value);
+    return `<button type="button" class="tool-tab" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-filter="${escAttr(t.value)}">${icon}${dot}<span class="tab-name">${escHtml(t.label)}</span>${t.plan ? ` <span class="tab-plan">${escHtml(t.plan)}</span>` : ''}</button>`;
   }).join('');
   box.querySelectorAll('[data-filter]').forEach(b => { b.onclick = () => setAgentFilter(b.dataset.filter); });
+  // Arrow keys, Home and End move between tabs, as in any tab bar; only the selected tab is in the Tab order.
+  box.onkeydown = e => {
+    const keys = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
+    if (!(e.key in keys)) return;
+    const tabs = [...box.querySelectorAll('[data-filter]')];
+    const at = tabs.indexOf(document.activeElement);
+    if (at < 0) return;
+    const to = keys[e.key] === 'first' ? 0 : keys[e.key] === 'last' ? tabs.length - 1 : (at + keys[e.key] + tabs.length) % tabs.length;
+    e.preventDefault();
+    const value = tabs[to].dataset.filter;
+    setAgentFilter(value);
+    const again = [...box.querySelectorAll('[data-filter]')].find(b => b.dataset.filter === value);
+    if (again) again.focus();
+  };
 }
 
 // The dash under "Nearest its limit". When the view is one Claude account (or

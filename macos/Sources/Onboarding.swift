@@ -113,6 +113,14 @@ enum SelfTest {
                 failures.append("warning label is zero width for \(display.rawValue)")
             }
         }
+        // The client icons are bundled SVGs read by AppKit; fail the build if they
+        // are missing from the app or do not render (only checked inside the .app).
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            for stem in ["antigravity", "claude", "codex", "grok", ClientIcons.fallback]
+            where ClientIcons.image(stem) == nil {
+                failures.append("client icon \(stem).svg is missing or unreadable")
+            }
+        }
         if Store.placeholderTitle.isEmpty { failures.append("placeholder menu title is empty") }
         for text in [OnboardingText.welcomeBody, OnboardingText.hiddenBody] where text.isEmpty {
             failures.append("onboarding text is empty")
