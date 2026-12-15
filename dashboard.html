@@ -872,6 +872,7 @@
   .status-dot.st-ok { background: var(--ok-text); }
   .status-dot.st-warn { background: #d97706; }
   .status-dot.st-bad { background: var(--bad-text); }
+  .today-item .value.at-limit, .today-item .sub.at-limit { color: var(--bad-text); font-weight: 600; }
   .today-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
   .today-item .label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
   .today-item .value { font-size: 1.5rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0; }
@@ -7267,6 +7268,69 @@ function planInsightsForFilter(insights, value) {
   });
 }
 // The plan closest to its limit: highest percent, ties broken by a forecast warning.
+// 1.8.20: "Nearest its limit" compares every limit window, not just each
+// plan's main one. A Claude plan has a Session (5-hour) window and a Weekly
+// (7-day) window; before this the headline only looked at the weekly figure,
+// so it said "32% Work Claude" while the 5-hour session was at 100%. A limit
+// rejection Claude Code recorded in its transcripts (plan.limitHit) counts as
+// that window being at its limit.
+function limitWindowLive(w, nowMs) {
+  if (!w || w.percent == null) return false;
+  if (w.state === 'reset') return false;
+  const t = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
+  return Number.isNaN(t) || t > nowMs;
+}
+function limitCandidates(insights, nowMs) {
+  const now = nowMs == null ? Date.now() : nowMs;
+  const out = [];
+  for (const p of insights || []) {
+    const claude = p.tool === 'claude' && (p.session || p.week);
+    if (claude) {
+      const sess = p.session || {}, week = p.week || {};
+      if (limitWindowLive(sess, now)) {
+        out.push({ plan: p, kind: 'session', window: 'Session (5-hour)', pct: Number(sess.percent), resetAt: sess.resetsAt || null, hit: null });
+      }
+      if (limitWindowLive(week, now)) {
+        out.push({ plan: p, kind: 'week', window: 'Weekly (7-day)', pct: Number(week.percent), resetAt: week.resetsAt || p.resetAt || null, hit: null });
+      }
+      const hit = p.limitHit;
+      if (hit) {
+        const t = hit.resetsAt ? Date.parse(hit.resetsAt) : NaN;
+        if (Number.isNaN(t) || t > now) {
+          const kind = hit.window === 'seven_day' ? 'week' : 'session';
+          let c = out.find(x => x.plan === p && x.kind === kind);
+          if (!c) {
+            c = { plan: p, kind, window: kind === 'week' ? 'Weekly (7-day)' : 'Session (5-hour)', pct: 100,
+              resetAt: hit.resetsAt || null, hit: null };
+            out.push(c);
+          }
+          c.pct = Math.max(c.pct, 100);
+          c.hit = hit;
+          if (!c.resetAt) c.resetAt = hit.resetsAt || null;
+        }
+      }
+    } else if (p.pct != null) {
+      const t = p.resetAt ? Date.parse(p.resetAt) : NaN;
+      if (Number.isNaN(t) || t > now) {
+        const title = p.tool === 'grok-bot' ? 'Weekly limit' : windowTitle(p.windowSeconds);
+        out.push({ plan: p, kind: 'window', window: title, pct: Number(p.pct), resetAt: p.resetAt || null, hit: null });
+      }
+    }
+  }
+  return out;
+}
+function nearestLimit(insights, nowMs) {
+  const c = limitCandidates(insights, nowMs);
+  if (!c.length) return null;
+  const atLimit = x => x.pct >= 100 || !!x.hit;
+  return c.slice().sort((a, b) => (atLimit(b) - atLimit(a)) || (b.pct - a.pct)
+    || ((a.resetAt ? Date.parse(a.resetAt) : Infinity) - (b.resetAt ? Date.parse(b.resetAt) : Infinity)))[0];
+}
+function limitResetText(iso, nowMs) {
+  if (!iso || Number.isNaN(Date.parse(iso))) return '';
+  const day = fmtResetDay(iso, nowMs);
+  return day.indexOf('today ') === 0 ? day.slice(6) : day;
+}
 function nearestPlan(insights) {
   const withPct = (insights || []).filter(p => p.pct != null);
   if (!withPct.length) return null;
@@ -7295,7 +7359,9 @@ function renderToolTabs(tabs) {
   box.innerHTML = list.map(t => {
     const on = t.value === agent;
     const p = t.value === 'all' ? null : nearestPlan(planInsightsForFilter(data.planInsights, t.value));
-    const dot = p ? `<span class="status-dot ${planStatus(p.pct)}" aria-hidden="true"></span>` : '';
+    const nl = t.value === 'all' ? null : nearestLimit(planInsightsForFilter(data.planInsights, t.value));
+    const atLim = !!(nl && (nl.pct >= 100 || nl.hit));
+    const dot = p || nl ? `<span class="status-dot ${atLim ? 'st-bad' : planStatus(nl ? nl.pct : p.pct)}" aria-hidden="true"></span>` : '';
     const icon = t.value === 'all' ? '' : clientIconHtml(t.tool || t.value);
     return `<button type="button" class="tool-tab" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-filter="${escAttr(t.value)}">${icon}${dot}<span class="tab-name">${escHtml(t.label)}</span>${t.plan ? ` <span class="tab-plan">${escHtml(t.plan)}</span>` : ''}</button>`;
   }).join('');
@@ -7350,16 +7416,28 @@ function renderTodayStrip(days, today) {
   const todayHtml = `<div class="today-item"><div class="label">Today</div>
     <div class="value tnum">${main}</div>
     <div class="sub">${second}${gb} · yesterday ${yText}${cmp ? ` (${escHtml(cmp)})` : ''}</div></div>`;
-  const p = nearestPlan(planInsightsForFilter(data.planInsights, agent));
+  const n = nearestLimit(planInsightsForFilter(data.planInsights, agent));
   let planHtml = '';
-  if (p) {
-    const fc = forecastSummary(p.forecast, fmtWhenShort);
-    const pace = p.sessionPace && p.sessionPace.warn ? paceText(p.sessionPace, iso => fmtWhenShort(iso)) : '';
-    const warn = (fc && fc.warn) || !!pace;
-    const subBits = [fc && fc.text, pace, p.resetAt && `resets ${fmtWhenShort(p.resetAt)}`].filter(Boolean);
-    planHtml = `<div class="today-item"><div class="label">Nearest its limit</div>
-      <div class="value tnum"><span class="status-dot ${planStatus(p.pct, warn)}" aria-hidden="true"></span>${Math.round(p.pct)}% <span class="plan-name">${escHtml(p.label)}</span></div>
+  if (n) {
+    const p = n.plan;
+    const atLimit = n.pct >= 100 || !!n.hit;
+    const reset = limitResetText(n.resetAt);
+    if (atLimit) {
+      const spend = n.hit && n.hit.spendCap ? 'Spend limit reached · ' : '';
+      const sub = `${spend}${n.window}${reset ? ` · resets ${reset}` : ''}`;
+      const tip = n.hit ? `Claude Code recorded this at ${fmtWhenShort(n.hit.at)}: ${n.hit.message || 'limit reached'}` : `${n.window} is at ${Math.round(n.pct)}%.`;
+      planHtml = `<div class="today-item"><div class="label">Nearest its limit</div>
+      <div class="value tnum at-limit"><span class="status-dot st-bad" aria-hidden="true"></span>At limit <span class="plan-name">${escHtml(p.label)}</span></div>
+      <div class="sub at-limit" title="${escAttr(tip)}">${escHtml(sub)}</div></div>`;
+    } else {
+      const fc = n.kind === 'session' ? null : forecastSummary(p.forecast, fmtWhenShort);
+      const pace = n.kind === 'session' && p.sessionPace && p.sessionPace.warn ? paceText(p.sessionPace, iso => fmtWhenShort(iso)) : '';
+      const warn = !!(fc && fc.warn) || !!pace;
+      const subBits = [n.window, fc && fc.text, pace, reset && `resets ${reset}`].filter(Boolean);
+      planHtml = `<div class="today-item"><div class="label">Nearest its limit</div>
+      <div class="value tnum"><span class="status-dot ${planStatus(n.pct, warn)}" aria-hidden="true"></span>${Math.round(n.pct)}% <span class="plan-name">${escHtml(p.label)}</span></div>
       <div class="sub${warn ? ' warn' : ''}"${fc ? ` title="${escAttr(fc.title)}"` : ''}>${escHtml(subBits.join(' · '))}</div></div>`;
+    }
   } else {
     planHtml = `<div class="today-item"><div class="label">Nearest its limit</div><div class="value">–</div><div class="sub">${escHtml(noPlanReadingsNote(data.sources, agent))}</div></div>`;
   }
@@ -7514,18 +7592,20 @@ function renderToolSummary(days, cutoff, windowEnd, today) {
     const inRange = rows.filter(r => r.period >= cutoff && r.period <= windowEnd).reduce((n, r) => n + metricValue(r.value), 0);
     const tr = rows.find(r => r.period === today);
     const p = nearestPlan(planInsightsForFilter(data.planInsights, t.value));
-    const fc = p && forecastSummary(p.forecast, fmtWhenShort);
-    const pct = p ? `${Math.round(p.pct)}%` : '–';
+    const nl = nearestLimit(planInsightsForFilter(data.planInsights, t.value));
+    const atLim = !!(nl && (nl.pct >= 100 || nl.hit));
+    const fc = p && nl && nl.kind !== 'session' ? forecastSummary(p.forecast, fmtWhenShort) : null;
+    const pct = nl ? (atLim ? 'At limit' : `${Math.round(nl.pct)}%`) : (p ? `${Math.round(p.pct)}%` : '–');
     let modelSub = '';
     if (t.value === 'opencode' && data && data.opencodeBackends) {
       const labels = opencodeRangeLabels(opencodeSplit({opencodeBackends: data.opencodeBackends}, days, cutoff, windowEnd), data.opencodeBackends);
       if (labels.length) modelSub = labels.join(', ');
     }
     return `<button type="button" class="tool-sum-row" data-filter="${escAttr(t.value)}" aria-label="Open ${escAttr(t.label)} tab${modelSub ? escAttr(': ' + modelSub) : ''}">
-      <span class="status-dot ${p ? planStatus(p.pct, fc && fc.warn) : ''}" aria-hidden="true"></span>
+      <span class="status-dot ${atLim ? 'st-bad' : (nl || p) ? planStatus(nl ? nl.pct : p.pct, fc && fc.warn) : ''}" aria-hidden="true"></span>
       <span class="name">${escHtml(t.label)}${modelSub ? `<span class="tool-sum-models muted">${escHtml(modelSub)}</span>` : ''}</span>
-      <span class="pct tnum" title="${p ? escAttr(p.label + ' plan used') : 'No plan reading'}">${pct}</span>
-      <span class="muted">${fc ? escHtml(fc.text) : ''}</span>
+      <span class="pct tnum" title="${nl ? escAttr(nl.plan.label + ' ' + nl.window + ' used') : 'No plan reading'}">${pct}</span>
+      <span class="muted">${nl && !atLim ? escHtml(nl.window) + (fc ? ' · ' : '') : ''}${atLim && nl ? escHtml(nl.window + (limitResetText(nl.resetAt) ? ' · resets ' + limitResetText(nl.resetAt) : '')) : fc ? escHtml(fc.text) : ''}</span>
       <span class="amt tnum" title="Today ${escAttr(fmtMetric(tr ? metricValue(tr.value) : 0))}">${fmtMetric(inRange)}</span>
       <span class="open">Open tab ›</span></button>`;
   }).join('');

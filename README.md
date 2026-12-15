@@ -651,6 +651,22 @@ field, `modelProvider`, in `~/.gemini/antigravity-cli/settings.json`. It never r
 ccusage 20.1.2 prices all of these except that, run with `--offline` (no network), it still uses
 the earlier $2.00 / $10.00 / $0.10 for Carbon and Argon. The app does not pass `--offline`.
 
+### Nearest its limit (1.8.20)
+
+The "Nearest its limit" headline on Overview compares every limit window, not only each plan's main
+one. For Claude that is the Session (5-hour) window and the Weekly (7-day) window, so a session at
+100% is shown even when the weekly figure is low. The headline names the window and its reset, for
+example "Session (5-hour) · resets 14:00". When the chosen window is at or over 100% it shows a red
+"At limit" instead of the percentage.
+
+Claude Code records a refusal in its session transcripts
+(`~/.claude/projects/<project>/<session>.jsonl`, entries with `isApiErrorMessage` and
+`error: "rate_limit"`, with `quotaLimits.rateLimitType` and `quotaLimits.resetsAt`). The newest one
+per account from the last day is read, matched to the account through the session's
+`session-owner` record, and counts as that window being at its limit while its reset is still ahead.
+When the record says extra usage was refused because of a spend cap
+(`overageDisabledReason`), the headline adds "Spend limit reached".
+
 ### Plan window tiles (1.8.19)
 
 Each plan on Overview's Plans and real spend card, and in a tool tab's Limits section, shows one tile
