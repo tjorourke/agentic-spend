@@ -30,6 +30,7 @@ import digest
 import grok_usage
 import grokbot_usage
 import insights
+import limit_hits
 import login_item
 import notify
 import payers
@@ -766,12 +767,34 @@ def sample_grokbot_usage():
         return None
 
 
+def _attach_limit_hits(insights_list):
+    """Put the newest limit rejection Claude Code recorded (limit_hits) on the
+    matching Claude plan, while the window it names has not reset yet."""
+    try:
+        hits = limit_hits.scan()
+    except Exception:  # unreadable transcripts must not break the dashboard
+        return
+    if not hits:
+        return
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for p in insights_list or []:
+        if p.get("tool") != "claude":
+            continue
+        hit = hits.get(str(p.get("key", ""))[len("claude:"):])
+        if not hit:
+            continue
+        reset = insights.parse_time(hit.get("resetsAt"))
+        if reset is not None and reset <= now:
+            continue
+        p["limitHit"] = hit
+
+
 def _plan_insights_from(payload):
     """Forecast and previous-window comparison for every plan with a reading,
     built from data already in the usage payload (no extra reads)."""
     history = payload.get("usageHistory") or {}
     try:
-        return insights.build_plan_insights(
+        out = insights.build_plan_insights(
             grokbot=payload.get("grokBot"),
             max_usage=payload.get("maxUsage"),
             claude_history=history.get("claude"),
@@ -781,6 +804,8 @@ def _plan_insights_from(payload):
         )
     except Exception:
         return []
+    _attach_limit_hits(out)
+    return out
 
 
 def _attach_fresh_grokbot(payload):
