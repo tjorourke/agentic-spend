@@ -383,3 +383,141 @@ class ValidateAndParseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _write_kblob(directory, key, obj, name=None):
+    # Newer Grok Bot builds: the slice key is a leading JSON string, then the payload.
+    import hashlib
+    fname = name or hashlib.sha1(key.encode()).hexdigest()
+    path = os.path.join(directory, fname + ".kblob")
+    with open(path, "w") as f:
+        f.write(json.dumps(key) + " " + json.dumps(obj))
+    return path
+
+
+def _kblob_payload(percent=FAKE_PCT, read_ms=FAKE_READ_MS, reset_ms=FAKE_RESET_MS):
+    obj = _cache_payload(percent=percent)
+    obj["schemaVersion"] = 3
+    obj["value"]["reading"]["readAtMs"] = read_ms
+    obj["value"]["reading"]["usage"]["nextResetMs"] = reset_ms
+    return obj
+
+
+class KblobDiscoverTests(unittest.TestCase):
+    def test_reads_a_kblob_weekly_usage_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _write_kblob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _kblob_payload(percent=88.7),
+            )
+            _write_kblob(directory, "sand.client.slice.account.other.automations.last-listed", {"schemaVersion": 1, "value": {}})
+            found = grokbot_usage.discover(directory)
+            self.assertEqual([a["accountId"] for a in found], [FAKE_ACCOUNT_A])
+            self.assertAlmostEqual(found[0]["weeklyPct"], 88.7)
+
+    def test_reads_mixed_blob_and_kblob_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _write_blob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+                _cache_payload(percent=44.0),
+            )
+            _write_kblob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _kblob_payload(percent=88.7),
+            )
+            found = {a["accountId"]: a for a in grokbot_usage.discover(directory)}
+            self.assertEqual(set(found), {FAKE_ACCOUNT_A, FAKE_ACCOUNT_B})
+            self.assertAlmostEqual(found[FAKE_ACCOUNT_A]["weeklyPct"], 88.7)
+            self.assertAlmostEqual(found[FAKE_ACCOUNT_B]["weeklyPct"], 44.0)
+
+    def test_same_account_in_blob_and_kblob_keeps_the_newer_reading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            older = _cache_payload(percent=10.0)
+            _write_blob(directory, f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache", older)
+            _write_kblob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _kblob_payload(percent=55.0, read_ms=FAKE_READ_MS + 60 * 60 * 1000),
+            )
+            found = grokbot_usage.discover(directory)
+            self.assertEqual(len(found), 1)
+            self.assertAlmostEqual(found[0]["weeklyPct"], 55.0)
+
+    def test_unreadable_kblob_is_skipped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "broken.kblob"), "w") as f:
+                f.write("not json")
+            self.assertEqual(grokbot_usage.discover(directory), [])
+
+    def test_collect_marks_kblob_account_in_cache(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            _write_kblob(
+                directory,
+                f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+                _kblob_payload(percent=88.7),
+            )
+            report = grokbot_usage.collect(directory=directory, store_path=store)
+            self.assertEqual(report["source"], "local-cache")
+            self.assertTrue(report["accounts"][0]["inCache"])
+
+
+class NoReadingSinceResetTests(unittest.TestCase):
+    def _collect_with_missing_work_cache(self, directory, store, work_reset_ms):
+        _write_kblob(
+            directory,
+            f"sand.client.slice.account.{FAKE_ACCOUNT_A}.weekly-usage.cache",
+            _kblob_payload(percent=88.7),
+        )
+        work = _write_blob(
+            directory,
+            f"sand.client.slice.account.{FAKE_ACCOUNT_B}.weekly-usage.cache",
+            _cache_payload(percent=100.0),
+        )
+        if work_reset_ms != FAKE_RESET_MS:
+            obj = _cache_payload(percent=100.0)
+            obj["value"]["reading"]["usage"]["nextResetMs"] = work_reset_ms
+            with open(work, "w") as f:
+                json.dump(obj, f)
+        grokbot_usage.collect(directory=directory, store_path=store)
+        os.remove(work)
+        return grokbot_usage.collect(directory=directory, store_path=store)
+
+    def test_saved_account_with_past_reset_is_flagged(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            # FAKE_RESET_MS is 5 Jan 2026; collect "now" is the real clock, well after it.
+            report = self._collect_with_missing_work_cache(directory, store, FAKE_RESET_MS)
+            by_id = {a["accountId"]: a for a in report["accounts"]}
+            self.assertFalse(by_id[FAKE_ACCOUNT_B]["inCache"])
+            self.assertTrue(by_id[FAKE_ACCOUNT_B]["noReadingSinceReset"])
+            self.assertEqual(by_id[FAKE_ACCOUNT_B]["weeklyPct"], 100.0)
+            self.assertFalse(by_id[FAKE_ACCOUNT_A]["noReadingSinceReset"])
+
+    def test_saved_account_with_future_reset_is_not_flagged(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as data:
+            store = os.path.join(data, "grokbot-usage.json")
+            future = int((datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=3)).timestamp() * 1000)
+            report = self._collect_with_missing_work_cache(directory, store, future)
+            by_id = {a["accountId"]: a for a in report["accounts"]}
+            self.assertFalse(by_id[FAKE_ACCOUNT_B]["inCache"])
+            self.assertFalse(by_id[FAKE_ACCOUNT_B]["noReadingSinceReset"])
+
+    def test_plan_insight_hides_expired_saved_percentage(self):
+        import insights
+        now = datetime.datetime(2026, 12, 25, tzinfo=datetime.timezone.utc)
+        grokbot = {"accounts": [
+            {"accountId": FAKE_ACCOUNT_B, "label": "Work", "weeklyPct": 100.0,
+             "resetAt": "2026-12-15T22:34:27+00:00", "inCache": False, "noReadingSinceReset": True, "history": []},
+            {"accountId": FAKE_ACCOUNT_A, "label": "Personal", "weeklyPct": 88.7,
+             "resetAt": "2026-12-27T09:06:55+00:00", "inCache": True, "noReadingSinceReset": False, "history": []},
+        ]}
+        rows = {r["key"]: r for r in insights.build_plan_insights(grokbot, None, None, None, [], now=now)}
+        work = rows["grok-bot:" + FAKE_ACCOUNT_B]
+        self.assertIsNone(work["pct"])
+        self.assertEqual(work["note"], "No reading since the reset")
+        self.assertIsNone(work["forecast"])
+        self.assertEqual(rows["grok-bot:" + FAKE_ACCOUNT_A]["pct"], 88.7)

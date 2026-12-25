@@ -277,16 +277,21 @@ def _grokbot_insights(grokbot, now):
                     "partialCoverage": w.get("partialCoverage"),
                 })
         cmp_ = compare_windows(peaks, reset, WEEK_SECONDS, current_pct=pct)
+        # A saved reading from a cache file that is gone, for a window that
+        # has since reset, is not the current usage. Report it as unknown
+        # with a note rather than as the old percentage.
+        expired = bool(acct.get("noReadingSinceReset"))
         out.append({
             "key": "grok-bot:" + str(acct.get("accountId") or "default"),
             "tool": "grok-bot",
             "label": acct.get("label") or ("Grok Bot" + (" (" + acct["plan"] + ")" if acct.get("plan") else "")),
-            "pct": round(float(pct), 1),
+            "pct": None if expired else round(float(pct), 1),
             "resetAt": iso(reset),
             "windowStart": iso(start),
             "windowSeconds": WEEK_SECONDS,
-            "forecast": fc,
+            "forecast": None if expired else fc,
             "compare": cmp_,
+            "note": "No reading since the reset" if expired else None,
             "credits": {"kind": "remaining", "value": acct.get("creditsUsd"), "currency": "USD"}
             if acct.get("creditsUsd") is not None else None,
         })
