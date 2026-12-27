@@ -227,6 +227,10 @@ def read_current_account_id(directory=None):
     path = os.path.join(directory, encode_slice_key(ACCOUNT_SLOT_KEY) + ".blob")
     obj = _load_json(path)
     if not isinstance(obj, dict):
+        # Newer Grok Bot builds keep some slices as .kblob files, which carry
+        # their key inside the file rather than in the filename.
+        obj = _find_kblob(directory, ACCOUNT_SLOT_KEY)
+    if not isinstance(obj, dict):
         return None
     value = obj.get("value")
     if isinstance(value, str) and value.strip():
@@ -248,10 +252,16 @@ def discover(directory=None):
     except OSError:
         return accounts
     current = read_current_account_id(directory)
+    found = {}
     for name in names:
-        if not name.endswith(".blob"):
+        path = os.path.join(directory, name)
+        if name.endswith(".kblob"):
+            key, obj = read_kblob(path)
+        elif name.endswith(".blob"):
+            key = decode_slice_key(name)
+            obj = _load_json(path)
+        else:
             continue
-        key = decode_slice_key(name)
         if not key:
             continue
         match = _CACHE_KEY_RE.match(key)
@@ -260,15 +270,59 @@ def discover(directory=None):
         account_id = _normalize_account_id(match.group(1))
         if not account_id:
             continue
-        obj = _load_json(os.path.join(directory, name))
         snap = parse_cache_payload(obj) if obj is not None else None
         if not snap:
             continue
         snap["accountId"] = account_id
         snap["current"] = bool(current and account_id == current)
-        accounts.append(snap)
+        # If an account has both an old .blob and a new .kblob, keep the
+        # reading taken most recently.
+        prev = found.get(account_id)
+        if prev is not None and _read_order(prev) > _read_order(snap):
+            continue
+        found[account_id] = snap
+    accounts = list(found.values())
     accounts.sort(key=lambda a: (not a.get("current"), a.get("accountId") or ""))
     return accounts
+
+
+def _read_order(snap):
+    parsed = _parse_iso(snap.get("updatedAt")) if snap.get("updatedAt") else None
+    return parsed.timestamp() if parsed is not None else float("-inf")
+
+
+def read_kblob(path):
+    """Read a .kblob slice: a JSON string holding the slice key, then the
+    JSON object. Returns (key, obj), or (None, None) when unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = f.read()
+    except (OSError, UnicodeDecodeError):
+        return None, None
+    decoder = json.JSONDecoder()
+    try:
+        text = raw.lstrip()
+        key, end = decoder.raw_decode(text)
+        if not isinstance(key, str):
+            return None, None
+        obj, _ = decoder.raw_decode(text[end:].lstrip())
+    except ValueError:
+        return None, None
+    return key, obj
+
+
+def _find_kblob(directory, wanted_key):
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    for name in names:
+        if not name.endswith(".kblob"):
+            continue
+        key, obj = read_kblob(os.path.join(directory, name))
+        if key == wanted_key:
+            return obj
+    return None
 
 
 def _load_json(path):
@@ -791,6 +845,30 @@ def collect(directory=None, store_path=None, now=None, tz=None, labels=None):
                 "cacheDir": platform_info.tilde(directory)}
 
 
+NO_READING_NOTE = "no reading since the reset"
+
+
+def _no_reading_since_reset(entry, in_cache, now=None):
+    """True for a saved account whose cache file is gone and whose weekly
+    window has already reset, so its last percentage is no longer current."""
+    if in_cache:
+        return False
+    reset = _parse_iso(entry.get("resetAt")) if entry.get("resetAt") else None
+    if reset is None:
+        return False
+    if now is None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    elif isinstance(now, str):
+        now = _parse_iso(now)
+    if now is None:
+        return False
+    if reset.tzinfo is None:
+        reset = reset.replace(tzinfo=datetime.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=datetime.timezone.utc)
+    return reset <= now
+
+
 def _public_account(entry, tz=None, now=None, in_cache=True, labels=None):
     history = list(entry.get("history") or [])
     usage = daily_usage_from_history(
@@ -818,6 +896,7 @@ def _public_account(entry, tz=None, now=None, in_cache=True, labels=None):
         "isTeamSeat": bool(entry.get("isTeamSeat")),
         "source": entry.get("source") or "local-cache",
         "note": entry.get("note") or DEFAULT_NOTE,
+        "noReadingSinceReset": _no_reading_since_reset(entry, in_cache, now),
         "history": history,
         "dailyUsage": usage["days"],
         "hourlyUsage": usage["hours"],

@@ -4299,7 +4299,8 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
 
   if (s.grokBot) {
     const acct = s.grokBotAccount || {};
-    const pct = acct.weeklyPct ?? s.weeklyLimitPercent;
+    const expiredSaved = acct.noReadingSinceReset === true;
+    const pct = expiredSaved ? null : (acct.weeklyPct ?? s.weeklyLimitPercent);
     const credits = acct.creditsUsd ?? s.creditsUsd;
     const asOf = acct.updatedAt || s.asOf;
     const fresh = grokBotIsFresh(asOf);
@@ -4310,7 +4311,9 @@ function sourceRow(s, estimate, modelDetail, openaiCost) {
     if (pct != null && !gbTiles) bits.push(srcMiniBar(pct));
     if (s.resetsAt && !gbTiles) bits.push(escHtml(fmtResetCountdown(s.resetsAt)));
     if (credits != null) bits.push(`$${Number(credits).toFixed(2)} extra credit left`);
-    const amount = pct != null
+    const amount = expiredSaved
+      ? 'no reading since the reset'
+      : pct != null
       ? `${escHtml(formatPct(pct))}% of weekly limit`
       : (credits != null ? 'no weekly figure yet' : 'no cache yet');
     const chipTitle = `Read from the Grok Bot app's local usage cache on ${here()}. This is a share of a weekly limit shared with other Grok apps, not tokens or dollars.`;
@@ -7644,7 +7647,8 @@ function collapsePlanRows(box) {
     const badge = badgeEl ? badgeEl.outerHTML.replace('class="tier-badge', 'class="tier-badge plan-row-badge') : '';
     const amount = ((row.querySelector('.src-amount') || {}).textContent || '').trim();
     let pct = ins && ins.pct != null ? ins.pct : null;
-    if (pct == null) {
+    const noReading = !!(ins && ins.pct == null && ins.note === 'No reading since the reset');
+    if (pct == null && !noReading) {
       const m = ((row.querySelector('.src-extra') || {}).textContent || '').match(/(\d+(?:\.\d+)?)%/)
         || ((row.querySelector('.pt-pct') || {}).textContent || '').match(/(\d+(?:\.\d+)?)%/);
       if (m) pct = Number(m[1]);
@@ -7670,7 +7674,7 @@ function collapsePlanRows(box) {
     btn.innerHTML = `<span class="plan-chev" aria-hidden="true">▸</span><span class="status-dot ${st}" aria-hidden="true"></span>`
       + `<span class="plan-row-name">${label}</span>${badge}`
       + (modelsText ? `<span class="plan-row-models muted" title="${escAttr(modelsText)}">${escHtml(modelsText)}</span>` : '')
-      + `<span class="plan-row-pct tnum">${pct != null ? Math.round(pct) + '%' : ''}</span>`
+      + `<span class="plan-row-pct tnum"${noReading ? ' title="Stale: the saved reading is from before the last reset, and the cache file is not on this machine now"' : ''}>${pct != null ? Math.round(pct) + '%' : (noReading ? 'stale' : '')}</span>`
       + `<span class="plan-row-amt tnum">${escHtml(amount)}</span><span class="plan-row-more">${open ? 'Hide details' : 'Show details'}</span>`;
     btn.onclick = () => {
       const now = btn.getAttribute('aria-expanded') !== 'true';
